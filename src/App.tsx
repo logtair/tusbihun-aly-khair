@@ -20,6 +20,16 @@ type Post = {
   image?: string;
 };
 
+type PostComment = {
+  id: string;
+  postId: string;
+  userId: string;
+  content: string;
+  author: string;
+  authorAvatar: string | null;
+  createdAt: string;
+};
+
 type Profile = {
   id: string;
   username: string | null;
@@ -72,8 +82,20 @@ export default function App() {
 
   const [feedLoading, setFeedLoading] = useState(true);
   const [feedError, setFeedError] = useState('');
+
   const [likeError, setLikeError] = useState('');
   const [likingPosts, setLikingPosts] = useState<string[]>([]);
+
+  // Состояния комментариев
+  const [commentsByPost, setCommentsByPost] = useState<
+    Record<string, PostComment[]>
+  >({});
+  const [commentDrafts, setCommentDrafts] = useState<
+    Record<string, string>
+  >({});
+  const [openCommentsPost, setOpenCommentsPost] = useState<string | null>(null);
+  const [commentError, setCommentError] = useState('');
+  const [sendingComments, setSendingComments] = useState<string[]>([]);
 
   const [draftImage, setDraftImage] = useState<File | null>(null);
   const [photo, setPhoto] = useState<string | undefined>();
@@ -97,7 +119,7 @@ export default function App() {
     return () => URL.revokeObjectURL(photo);
   }, [photo]);
 
-  // Авторизация и загрузка профиля и публикаций
+  // Авторизация и загрузка профиля, публикаций, лайков и комментариев
   useEffect(() => {
     let cancelled = false;
 
@@ -107,6 +129,7 @@ export default function App() {
       setProfileError('');
       setFeedError('');
       setLikeError('');
+      setCommentError('');
 
       try {
         const telegram = window.Telegram?.WebApp;
@@ -208,8 +231,7 @@ export default function App() {
           );
         }
 
-        // Загружаем все лайки, чтобы показать счётчик и отметить
-        // публикации, которым текущий пользователь уже поставил лайк.
+        // Загружаем все лайки
         const { data: likesData, error: likesQueryError } = await client
           .from('post_likes')
           .select('post_id, user_id');
@@ -227,13 +249,60 @@ export default function App() {
 
         for (const likeItem of likesData ?? []) {
           const postId = String(likeItem.post_id);
-          likeCounts.set(postId, (likeCounts.get(postId) ?? 0) + 1);
+
+          likeCounts.set(
+            postId,
+            (likeCounts.get(postId) ?? 0) + 1
+          );
 
           if (likeItem.user_id === userId) {
             likedPostIds.add(postId);
           }
         }
 
+        // Загружаем сохранённые комментарии
+        const { data: commentsData, error: commentsQueryError } =
+          await client
+            .from('post_comments')
+            .select(
+              'id, post_id, user_id, content, author_name, author_avatar_url, created_at'
+            )
+            .order('created_at', { ascending: true });
+
+        if (cancelled) return;
+
+        if (commentsQueryError) {
+          throw new Error(
+            `Ошибка загрузки комментариев: ${commentsQueryError.message}`
+          );
+        }
+
+        // Группируем комментарии по публикациям
+        const groupedComments: Record<string, PostComment[]> = {};
+
+        for (const item of commentsData ?? []) {
+          const postId = String(item.post_id);
+
+          const comment: PostComment = {
+            id: String(item.id),
+            postId,
+            userId: item.user_id,
+            content: item.content,
+            author: item.author_name || 'Участник',
+            authorAvatar: item.author_avatar_url ?? null,
+            createdAt: item.created_at
+          };
+
+          if (!groupedComments[postId]) {
+            groupedComments[postId] = [];
+          }
+
+          groupedComments[postId].push(comment);
+        }
+
+        setCommentsByPost(groupedComments);
+
+        // Собираем публикации со счётчиками лайков и комментариев
         const loadedPosts: Post[] = (postsData ?? []).map(
           (item: any) => ({
             id: String(item.id),
@@ -243,14 +312,17 @@ export default function App() {
             authorAvatar: item.author_avatar_url ?? null,
             category: item.category || 'Мысли',
             likes: likeCounts.get(String(item.id)) ?? 0,
-            comments: 0,
+            comments: groupedComments[String(item.id)]?.length ?? 0,
             liked: likedPostIds.has(String(item.id)),
             image: item.image_url ?? undefined
           })
         );
 
         setPosts(loadedPosts);
-        console.log('ЛЕНТА И ЛАЙКИ УСПЕШНО ЗАГРУЖЕНЫ');
+
+        console.log(
+          'ЛЕНТА, ЛАЙКИ И КОММЕНТАРИИ УСПЕШНО ЗАГРУЖЕНЫ'
+        );
 
       } catch (error) {
         const message = error instanceof Error
@@ -743,6 +815,145 @@ export default function App() {
     }
   };
 
+  // Отправляем комментарий в Supabase от имени текущего пользователя
+  const addComment = async (postId: string) => {
+    const client = supabase;
+    const content = (commentDrafts[postId] ?? '').trim();
+
+    if (!client || !profile) {
+      setCommentError('Не удалось определить пользователя. Перезагрузи приложение.');
+      return;
+    }
+
+    if (!content) {
+      setCommentError('Напиши комментарий перед отправкой.');
+      return;
+    }
+
+    if (content.length > 2000) {
+      setCommentError('Комментарий не должен быть длиннее 2000 символов.');
+      return;
+    }
+
+    if (sendingComments.includes(postId)) {
+      return;
+    }
+
+    setSendingComments(current => [...current, postId]);
+    setCommentError('');
+
+    try {
+      const { data: authData, error: authError } =
+        await client.auth.getUser();
+
+      if (authError || !authData.user) {
+        throw new Error('Не удалось подтвердить пользователя.');
+      }
+
+      if (authData.user.id !== profile.id) {
+        throw new Error('Несовпадение пользователя. Перезагрузи приложение.');
+      }
+
+      const authorName =
+        profile.display_name?.trim() ||
+        [profile.first_name, profile.last_name]
+          .filter(Boolean)
+          .join(' ') ||
+        (profile.username ? `@${profile.username}` : '') ||
+        telegramName ||
+        'Участник';
+
+      const { data, error } = await client
+        .from('post_comments')
+        .insert({
+          post_id: postId,
+          user_id: profile.id,
+          content,
+          author_name: authorName,
+          author_avatar_url: profile.avatar_url
+        })
+        .select(
+          'id, post_id, user_id, content, author_name, author_avatar_url, created_at'
+        )
+        .single();
+
+      if (error) {
+        throw new Error(error.message);
+      }
+
+      const newComment: PostComment = {
+        id: String(data.id),
+        postId: String(data.post_id),
+        userId: data.user_id,
+        content: data.content,
+        author: data.author_name || authorName,
+        authorAvatar: data.author_avatar_url ?? null,
+        createdAt: data.created_at
+      };
+
+      // Добавляем новый комментарий на экран
+      setCommentsByPost(current => ({
+        ...current,
+        [postId]: [
+          ...(current[postId] ?? []),
+          newComment
+        ]
+      }));
+
+      // Увеличиваем счётчик комментариев
+      setPosts(current =>
+        current.map(item =>
+          item.id === postId
+            ? {
+                ...item,
+                comments: item.comments + 1
+              }
+            : item
+        )
+      );
+
+      // Очищаем поле ввода
+      setCommentDrafts(current => ({
+        ...current,
+        [postId]: ''
+      }));
+
+      setCommentError('');
+
+    } catch (error) {
+      const message = error instanceof Error
+        ? error.message
+        : String(error);
+
+      setCommentError(
+        `Не удалось отправить комментарий: ${message}`
+      );
+
+      console.error('ОШИБКА КОММЕНТАРИЯ:', error);
+
+    } finally {
+      setSendingComments(current =>
+        current.filter(id => id !== postId)
+      );
+    }
+  };
+
+  // Форматирование даты комментария
+  const formatCommentDate = (date: string) => {
+    const parsedDate = new Date(date);
+
+    if (Number.isNaN(parsedDate.getTime())) {
+      return '';
+    }
+
+    return new Intl.DateTimeFormat('ru-RU', {
+      day: 'numeric',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit'
+    }).format(parsedDate);
+  };
+
   const shown = posts.filter(
     p =>
       (cat === 'Все' || p.category === cat) &&
@@ -857,7 +1068,10 @@ export default function App() {
             )}
 
             {likeError && (
-              <p style={{ color: '#b42318', overflowWrap: 'anywhere' }}>
+              <p style={{
+                color: '#b42318',
+                overflowWrap: 'anywhere'
+              }}>
                 {likeError}
               </p>
             )}
@@ -931,7 +1145,17 @@ export default function App() {
                       <Heart size={17} />{p.likes}
                     </button>
 
-                    <button>
+                    <button
+                      className={openCommentsPost === p.id ? 'liked' : ''}
+                      onClick={() => {
+                        setOpenCommentsPost(current =>
+                          current === p.id ? null : p.id
+                        );
+                        setCommentError('');
+                      }}
+                      aria-expanded={openCommentsPost === p.id}
+                      aria-label="Открыть комментарии"
+                    >
                       <MessageCircle size={17} />{p.comments}
                     </button>
 
@@ -939,6 +1163,155 @@ export default function App() {
                       <Bookmark size={17} />Сохранить
                     </button>
                   </div>
+
+                  {/* Блок комментариев */}
+                  {openCommentsPost === p.id && (
+                    <section
+                      className="comments-panel"
+                      style={{
+                        marginTop: 14,
+                        padding: 14,
+                        borderRadius: 12,
+                        background: 'rgba(0, 0, 0, 0.035)'
+                      }}
+                    >
+                      <h3 style={{ margin: '0 0 12px' }}>
+                        Комментарии ({p.comments})
+                      </h3>
+
+                      {(commentsByPost[p.id] ?? []).length === 0 ? (
+                        <p className="hint">
+                          Пока нет комментариев. Будь первым!
+                        </p>
+                      ) : (
+                        <div style={{
+                          display: 'grid',
+                          gap: 12,
+                          marginBottom: 14
+                        }}>
+                          {(commentsByPost[p.id] ?? []).map(comment => (
+                            <div
+                              key={comment.id}
+                              style={{
+                                display: 'flex',
+                                gap: 9,
+                                alignItems: 'flex-start'
+                              }}
+                            >
+                              {comment.authorAvatar ? (
+                                <img
+                                  src={comment.authorAvatar}
+                                  alt=""
+                                  style={{
+                                    width: 32,
+                                    height: 32,
+                                    borderRadius: '50%',
+                                    objectFit: 'cover',
+                                    flexShrink: 0
+                                  }}
+                                />
+                              ) : (
+                                <span
+                                  className="avatar"
+                                  style={{
+                                    width: 32,
+                                    height: 32,
+                                    minWidth: 32,
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center'
+                                  }}
+                                >
+                                  {comment.author[0] || 'У'}
+                                </span>
+                              )}
+
+                              <div style={{
+                                minWidth: 0,
+                                flex: 1
+                              }}>
+                                <div style={{
+                                  display: 'flex',
+                                  gap: 8,
+                                  flexWrap: 'wrap',
+                                  alignItems: 'baseline'
+                                }}>
+                                  <strong>{comment.author}</strong>
+                                  <small className="hint">
+                                    {formatCommentDate(comment.createdAt)}
+                                  </small>
+                                </div>
+
+                                <p style={{
+                                  margin: '4px 0 0',
+                                  whiteSpace: 'pre-wrap',
+                                  overflowWrap: 'anywhere'
+                                }}>
+                                  {comment.content}
+                                </p>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      <label style={{ display: 'block' }}>
+                        <textarea
+                          rows={3}
+                          maxLength={2000}
+                          value={commentDrafts[p.id] ?? ''}
+                          onChange={e => {
+                            setCommentDrafts(current => ({
+                              ...current,
+                              [p.id]: e.target.value
+                            }));
+
+                            if (commentError) {
+                              setCommentError('');
+                            }
+                          }}
+                          placeholder="Напиши комментарий..."
+                          disabled={sendingComments.includes(p.id)}
+                        />
+                      </label>
+
+                      <div style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 10,
+                        marginTop: 8
+                      }}>
+                        <small className="hint">
+                          {(commentDrafts[p.id] ?? '').length}/2000
+                        </small>
+
+                        <button
+                          className="primary"
+                          onClick={() => void addComment(p.id)}
+                          disabled={
+                            sendingComments.includes(p.id) ||
+                            !(commentDrafts[p.id] ?? '').trim()
+                          }
+                        >
+                          <Send size={15} />
+                          {sendingComments.includes(p.id)
+                            ? 'Отправляем...'
+                            : 'Отправить'}
+                        </button>
+                      </div>
+
+                      {commentError && (
+                        <p style={{
+                          color: '#b42318',
+                          overflowWrap: 'anywhere',
+                          marginBottom: 0
+                        }}>
+                          {commentError}
+                        </p>
+                      )}
+                    </section>
+                  )}
                 </article>
               ))}
             </div>
