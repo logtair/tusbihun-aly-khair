@@ -65,70 +65,93 @@ export default function App() {
   const [name, setName] = useState('');
   const [telegramName, setTelegramName] = useState('');
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [profileError, setProfileError] = useState('');
+  const [profileLoading, setProfileLoading] = useState(true);
   const [notice, setNotice] = useState(true);
   const [photo, setPhoto] = useState<string | undefined>();
 
-  // Авторизация и загрузка профиля пользователя
+  // Авторизация и загрузка настоящего профиля
   useEffect(() => {
-    const telegram = window.Telegram?.WebApp;
-    const client = supabase;
+    let cancelled = false;
 
-    if (!client) {
-      console.error('SUPABASE НЕ ПОДКЛЮЧЁН');
-      return;
-    }
+    const loadProfile = async () => {
+      setProfileLoading(true);
+      setProfileError('');
 
-    // Получаем имя из Telegram
-    const telegramUser = telegram?.initDataUnsafe?.user;
+      try {
+        const telegram = window.Telegram?.WebApp;
+        const client = supabase;
 
-    if (telegramUser) {
-      const displayName = telegramUser.username
-        ? `@${telegramUser.username}`
-        : [telegramUser.first_name, telegramUser.last_name]
-            .filter(Boolean)
-            .join(' ');
+        if (!client) {
+          throw new Error(
+            'Supabase не подключён. Проверь настройки подключения.'
+          );
+        }
 
-      if (displayName) {
-        setTelegramName(displayName);
-      }
-    }
+        // Получаем имя из Telegram
+        const telegramUser = telegram?.initDataUnsafe?.user;
 
-    // Проверяем наличие Telegram initData
-    if (!telegram?.initData) {
-      console.error('TELEGRAM INIT DATA ОТСУТСТВУЕТ');
-      return;
-    }
+        if (telegramUser) {
+          const displayName = telegramUser.username
+            ? `@${telegramUser.username}`
+            : [telegramUser.first_name, telegramUser.last_name]
+                .filter(Boolean)
+                .join(' ');
 
-    // Проверяем Telegram на сервере и устанавливаем сессию Supabase
-    verifyTelegramUser()
-      .then(async () => {
-        // Получаем именно авторизованного пользователя Supabase
+          if (displayName && !cancelled) {
+            setTelegramName(displayName);
+          }
+        }
+
+        // Проверяем Telegram initData
+        if (!telegram?.initData) {
+          throw new Error(
+            'Telegram не передал данные авторизации. Открой приложение через кнопку бота.'
+          );
+        }
+
+        // Проверяем пользователя на сервере и устанавливаем сессию
+        await verifyTelegramUser();
+
+        if (cancelled) return;
+
+        // Получаем авторизованного пользователя Supabase
         const { data: authData, error: authError } =
           await client.auth.getUser();
 
-        if (authError || !authData.user) {
-          console.error(
-            'ПОЛЬЗОВАТЕЛЬ SUPABASE НЕ НАЙДЕН:',
-            authError
+        if (cancelled) return;
+
+        if (authError) {
+          throw new Error(
+            `Не удалось получить сессию Supabase: ${authError.message}`
           );
-          return;
         }
 
-        // Загружаем только его собственный профиль
+        if (!authData.user) {
+          throw new Error(
+            'Supabase не вернул авторизованного пользователя.'
+          );
+        }
+
+        // Загружаем только профиль текущего пользователя
         const { data, error } = await client
           .from('profiles')
           .select('username, first_name, last_name, avatar_url, role')
           .eq('id', authData.user.id)
           .maybeSingle();
 
+        if (cancelled) return;
+
         if (error) {
-          console.error('ОШИБКА ЗАГРУЗКИ ПРОФИЛЯ:', error);
-          return;
+          throw new Error(
+            `Ошибка чтения профиля из базы: ${error.message}`
+          );
         }
 
         if (!data) {
-          console.error('ПРОФИЛЬ В SUPABASE НЕ НАЙДЕН');
-          return;
+          throw new Error(
+            'Пользователь авторизован, но его запись не найдена в таблице profiles.'
+          );
         }
 
         setProfile(data as Profile);
@@ -144,10 +167,30 @@ export default function App() {
         }
 
         console.log('ПРОФИЛЬ УСПЕШНО ЗАГРУЖЕН');
-      })
-      .catch((error) => {
-        console.error('ОШИБКА АВТОРИЗАЦИИ:', error);
-      });
+
+      } catch (error) {
+        const message = error instanceof Error
+          ? error.message
+          : String(error);
+
+        if (!cancelled) {
+          setProfileError(message);
+        }
+
+        console.error('ОШИБКА ЗАГРУЗКИ ПРОФИЛЯ:', error);
+
+      } finally {
+        if (!cancelled) {
+          setProfileLoading(false);
+        }
+      }
+    };
+
+    void loadProfile();
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const shown = posts.filter(
@@ -439,11 +482,37 @@ export default function App() {
             <p>
               {profile?.username
                 ? `@${profile.username}`
-                : telegramName || 'Загрузка профиля...'}
+                : telegramName || 'Имя пока не получено'}
             </p>
 
             {profile && (
               <p>Роль: {profile.role}</p>
+            )}
+
+            {profileLoading && (
+              <p>Загружаем данные профиля...</p>
+            )}
+
+            {profileError && (
+              <div
+                role="alert"
+                style={{
+                  color: '#b42318',
+                  background: '#fff0ee',
+                  padding: '12px',
+                  borderRadius: '10px',
+                  marginTop: '14px',
+                  overflowWrap: 'anywhere',
+                  textAlign: 'left'
+                }}
+              >
+                <b>Не удалось загрузить профиль</b>
+                <p>{profileError}</p>
+              </div>
+            )}
+
+            {!profileError && !profileLoading && profile && (
+              <p>Профиль успешно загружен из Supabase.</p>
             )}
 
             <p>Рады видеть тебя в Тусбихун аля хайр!</p>
