@@ -40,9 +40,17 @@ type Tab =
   | 'Профиль'
   | 'Админ';
 
+const allowedImageTypes = [
+  'image/jpeg',
+  'image/png',
+  'image/webp'
+];
+
+const seed: Post[] = [];
+
 export default function App() {
   const [tab, setTab] = useState<Tab>('Лента');
-  const [posts, setPosts] = useState<Post[]>([]);
+  const [posts, setPosts] = useState<Post[]>(seed);
   const [cat, setCat] = useState('Все');
   const [query, setQuery] = useState('');
   const [draft, setDraft] = useState('');
@@ -68,23 +76,29 @@ export default function App() {
 
   const [feedLoading, setFeedLoading] = useState(true);
   const [feedError, setFeedError] = useState('');
+
+  const [draftImage, setDraftImage] = useState<File | null>(null);
+  const [photo, setPhoto] = useState<string | undefined>();
   const [publishing, setPublishing] = useState(false);
   const [publishError, setPublishError] = useState('');
   const [publishSuccess, setPublishSuccess] = useState('');
 
   const [notice, setNotice] = useState(true);
-  const [photo, setPhoto] = useState<string | undefined>();
 
-  // Освобождаем временный адрес предпросмотра аватара
+  // Освобождаем временные адреса фотографий
   useEffect(() => {
-    return () => {
-      if (avatarPreview) {
-        URL.revokeObjectURL(avatarPreview);
-      }
-    };
+    if (!avatarPreview) return;
+
+    return () => URL.revokeObjectURL(avatarPreview);
   }, [avatarPreview]);
 
-  // Авторизация и загрузка профиля и публикаций
+  useEffect(() => {
+    if (!photo) return;
+
+    return () => URL.revokeObjectURL(photo);
+  }, [photo]);
+
+  // Авторизация и загрузка профиля и ленты
   useEffect(() => {
     let cancelled = false;
 
@@ -151,23 +165,25 @@ export default function App() {
 
         if (profileQueryError) {
           throw new Error(
-            `Ошибка загрузки профиля: ${profileQueryError.message}`
+            `Ошибка профиля: ${profileQueryError.message}`
           );
         }
 
         if (!profileData) {
-          throw new Error('Профиль не найден в базе данных.');
+          throw new Error('Профиль не найден.');
         }
 
-        setProfile(profileData as Profile);
+        const currentProfile = profileData as Profile;
+        setProfile(currentProfile);
 
         const displayName =
-          profileData.display_name ||
-          (profileData.username
-            ? `@${profileData.username}`
-            : [profileData.first_name, profileData.last_name]
-                .filter(Boolean)
-                .join(' '));
+          currentProfile.display_name ||
+          (currentProfile.username
+            ? `@${currentProfile.username}`
+            : [
+                currentProfile.first_name,
+                currentProfile.last_name
+              ].filter(Boolean).join(' '));
 
         if (displayName) {
           setTelegramName(displayName);
@@ -175,7 +191,7 @@ export default function App() {
 
         setProfileLoading(false);
 
-        // Загружаем настоящую ленту
+        // Загружаем публикации из Supabase
         const { data: postsData, error: postsQueryError } =
           await client
             .from('posts')
@@ -220,7 +236,7 @@ export default function App() {
           setFeedError(message);
         }
 
-        console.error('ОШИБКА ЗАГРУЗКИ ДАННЫХ:', error);
+        console.error('ОШИБКА ЗАГРУЗКИ:', error);
 
       } finally {
         if (!cancelled) {
@@ -281,7 +297,7 @@ export default function App() {
       }
 
       if (authData.user.id !== profile.id) {
-        throw new Error('Профиль не принадлежит текущему пользователю.');
+        throw new Error('Несовпадение пользователя.');
       }
 
       const { data, error } = await client
@@ -318,26 +334,20 @@ export default function App() {
     }
   };
 
-  // Выбор аватара
+  // Выбор аватара профиля
   const chooseAvatar = (file?: File) => {
     if (!file) return;
 
     setAvatarError('');
     setAvatarSuccess('');
 
-    const allowedTypes = [
-      'image/jpeg',
-      'image/png',
-      'image/webp'
-    ];
-
-    if (!allowedTypes.includes(file.type)) {
-      setAvatarError('Выбери фотографию JPG, PNG или WebP.');
+    if (!allowedImageTypes.includes(file.type)) {
+      setAvatarError('Выбери JPG, PNG или WebP.');
       return;
     }
 
     if (file.size > 5 * 1024 * 1024) {
-      setAvatarError('Фотография должна быть не больше 5 МБ.');
+      setAvatarError('Размер аватара не должен превышать 5 МБ.');
       return;
     }
 
@@ -367,23 +377,21 @@ export default function App() {
       }
 
       if (authData.user.id !== profile.id) {
-        throw new Error('Нельзя изменить фотографию чужого профиля.');
+        throw new Error('Нельзя изменить чужой профиль.');
       }
 
-      const extensions: Record<string, string> = {
+      const extension = {
         'image/jpeg': 'jpg',
         'image/png': 'png',
         'image/webp': 'webp'
-      };
-
-      const extension = extensions[avatarFile.type];
+      }[avatarFile.type];
 
       if (!extension) {
-        throw new Error('Неподдерживаемый формат фотографии.');
+        throw new Error('Неподдерживаемый формат.');
       }
 
       const filePath =
-        `${profile.id}/avatar-${Date.now()}.${extension}`;
+        `${profile.id}/avatar-${crypto.randomUUID()}.${extension}`;
 
       const { error: uploadError } = await client.storage
         .from('avatars')
@@ -394,25 +402,17 @@ export default function App() {
         });
 
       if (uploadError) {
-        throw new Error(
-          `Ошибка загрузки фотографии: ${uploadError.message}`
-        );
+        throw new Error(uploadError.message);
       }
 
-      const { data: publicUrlData } = client.storage
+      const { data: urlData } = client.storage
         .from('avatars')
         .getPublicUrl(filePath);
 
-      const avatarUrl = publicUrlData.publicUrl;
-
-      if (!avatarUrl) {
-        throw new Error('Не удалось получить ссылку на фотографию.');
-      }
-
-      const { data, error: updateError } = await client
+      const { data, error } = await client
         .from('profiles')
         .update({
-          avatar_url: avatarUrl
+          avatar_url: urlData.publicUrl
         })
         .eq('id', profile.id)
         .select(
@@ -420,10 +420,8 @@ export default function App() {
         )
         .single();
 
-      if (updateError) {
-        throw new Error(
-          `Фотография загружена, но профиль не обновлён: ${updateError.message}`
-        );
+      if (error) {
+        throw new Error(error.message);
       }
 
       setProfile(data as Profile);
@@ -451,7 +449,34 @@ export default function App() {
     setAvatarSuccess('');
   };
 
-  // Публикация текста в Supabase
+  // Выбор фотографии публикации
+  const choosePhoto = (file?: File) => {
+    if (!file) return;
+
+    setPublishError('');
+    setPublishSuccess('');
+
+    if (!allowedImageTypes.includes(file.type)) {
+      setPublishError('Выбери фотографию JPG, PNG или WebP.');
+      return;
+    }
+
+    if (file.size > 10 * 1024 * 1024) {
+      setPublishError('Размер фотографии не должен превышать 10 МБ.');
+      return;
+    }
+
+    setDraftImage(file);
+    setPhoto(URL.createObjectURL(file));
+  };
+
+  // Удаление выбранной фотографии из формы
+  const removeDraftPhoto = () => {
+    setDraftImage(null);
+    setPhoto(undefined);
+  };
+
+  // Публикация текста и фотографии в Supabase
   const publish = async () => {
     const client = supabase;
 
@@ -465,17 +490,11 @@ export default function App() {
       return;
     }
 
-    // Временный preview URL нельзя сохранять как ссылку на изображение
-    if (photo) {
-      setPublishError(
-        'Пока сохраняются текстовые публикации. Убери выбранное фото: загрузку изображений в публикации подключим отдельно.'
-      );
-      return;
-    }
-
     setPublishing(true);
     setPublishError('');
     setPublishSuccess('');
+
+    let uploadedPath: string | null = null;
 
     try {
       const { data: authData, error: authError } =
@@ -496,14 +515,57 @@ export default function App() {
         telegramName ||
         'Участник';
 
-      // Сохраняем новую публикацию
+      // Если фото выбрано, загружаем его в Storage
+      let imageUrl: string | null = null;
+
+      if (draftImage) {
+        const extensions: Record<string, string> = {
+          'image/jpeg': 'jpg',
+          'image/png': 'png',
+          'image/webp': 'webp'
+        };
+
+        const extension = extensions[draftImage.type];
+
+        if (!extension) {
+          throw new Error('Неподдерживаемый формат фотографии.');
+        }
+
+        const filePath =
+          `${userId}/${crypto.randomUUID()}.${extension}`;
+
+        const { error: uploadError } = await client.storage
+          .from('post-images')
+          .upload(filePath, draftImage, {
+            contentType: draftImage.type,
+            cacheControl: '3600',
+            upsert: false
+          });
+
+        if (uploadError) {
+          throw new Error(
+            `Не удалось загрузить фотографию: ${uploadError.message}`
+          );
+        }
+
+        uploadedPath = filePath;
+
+        // Получаем публичную ссылку
+        const { data: urlData } = client.storage
+          .from('post-images')
+          .getPublicUrl(filePath);
+
+        imageUrl = urlData.publicUrl;
+      }
+
+      // Сохраняем публикацию в таблицу posts
       const { data, error } = await client
         .from('posts')
         .insert({
           user_id: userId,
           content: draft.trim(),
-          category: cat === 'Все' ? 'Мысли' : cat,
-          image_url: null,
+          category: 'Мысли',
+          image_url: imageUrl,
           author_name: authorName,
           author_avatar_url: profile?.avatar_url ?? null
         })
@@ -513,9 +575,12 @@ export default function App() {
         .single();
 
       if (error) {
-        throw new Error(error.message);
+        throw new Error(
+          `Не удалось сохранить публикацию: ${error.message}`
+        );
       }
 
+      // Добавляем новую публикацию в начало ленты
       const newPost: Post = {
         id: String(data.id),
         userId: data.user_id,
@@ -533,7 +598,10 @@ export default function App() {
 
       setDraft('');
       setName('');
-      setPublishSuccess('Публикация сохранена!');
+      setDraftImage(null);
+      setPhoto(undefined);
+      setPublishSuccess('Публикация успешно сохранена!');
+      setPublishError('');
       setTab('Лента');
 
     } catch (error) {
@@ -564,17 +632,13 @@ export default function App() {
     );
   };
 
-  // Предпросмотр фотографии для будущей публикации
-  const choosePhoto = (file?: File) => {
-    if (!file || !file.type.startsWith('image/')) return;
-    setPhoto(URL.createObjectURL(file));
-  };
-
   const shown = posts.filter(
     p =>
       (cat === 'Все' || p.category === cat) &&
       (tab !== 'Поиск' ||
-        (p.text + p.author).toLowerCase().includes(query.toLowerCase()))
+        (p.text + p.author)
+          .toLowerCase()
+          .includes(query.toLowerCase()))
   );
 
   return (
@@ -614,6 +678,7 @@ export default function App() {
                 <small>СЕГОДНЯ В СООБЩЕСТВЕ</small>
                 <h2>Лента</h2>
               </div>
+
               <button
                 className="outline"
                 onClick={() => setTab('Создать')}
@@ -621,6 +686,12 @@ export default function App() {
                 <Plus size={15} /> Написать
               </button>
             </div>
+
+            {publishSuccess && (
+              <p style={{ color: 'green' }}>
+                {publishSuccess}
+              </p>
+            )}
           </>
         )}
 
@@ -632,6 +703,7 @@ export default function App() {
                 <h2>Поиск</h2>
               </div>
             </div>
+
             <div className="search">
               <Search />
               <input
@@ -704,10 +776,12 @@ export default function App() {
                         p.author[0] || 'У'
                       )}
                     </span>
+
                     <div>
                       <b>{p.author}</b>
                       <small>Литературный дневник</small>
                     </div>
+
                     <MoreHorizontal className="more" />
                   </div>
 
@@ -715,7 +789,8 @@ export default function App() {
                     <img
                       className="postimage"
                       src={p.image}
-                      alt="Фото публикации"
+                      alt="Фотография публикации"
+                      loading="lazy"
                     />
                   )}
 
@@ -733,9 +808,11 @@ export default function App() {
                     >
                       <Heart size={17} />{p.likes}
                     </button>
+
                     <button>
                       <MessageCircle size={17} />{p.comments}
                     </button>
+
                     <button className="save">
                       <Bookmark size={17} />Сохранить
                     </button>
@@ -772,25 +849,32 @@ export default function App() {
 
             <div className="uploadarea">
               <label className="uploadbutton">
-                <ImagePlus size={18} /> Добавить фотографию
+                <ImagePlus size={18} />
+                {draftImage ? 'Выбрать другое фото' : 'Добавить фотографию'}
+
                 <input
                   className="fileinput"
                   type="file"
-                  accept="image/*"
-                  onChange={e => choosePhoto(e.target.files?.[0])}
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={e => {
+                    choosePhoto(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
                 />
               </label>
 
               {photo && (
                 <div className="previewwrap">
-                  <img src={photo} alt="Предпросмотр фотографии" />
+                  <img
+                    src={photo}
+                    alt="Предпросмотр публикации"
+                  />
+
                   <button
                     className="removephoto"
-                    onClick={() => {
-                      URL.revokeObjectURL(photo);
-                      setPhoto(undefined);
-                    }}
-                    aria-label="Удалить фото"
+                    onClick={removeDraftPhoto}
+                    aria-label="Удалить фотографию"
+                    disabled={publishing}
                   >
                     <Trash2 size={16} />
                   </button>
@@ -798,19 +882,18 @@ export default function App() {
               )}
 
               <p className="hint">
-                Текстовые публикации уже сохраняются в базе.
-                Загрузку фотографий в публикации подключим отдельно.
+                JPG, PNG или WebP. Максимальный размер — 10 МБ.
+                Фотография будет сохранена в Supabase Storage.
               </p>
             </div>
 
             {publishError && (
-              <p style={{ color: '#b42318', overflowWrap: 'anywhere' }}>
+              <p style={{
+                color: '#b42318',
+                overflowWrap: 'anywhere'
+              }}>
                 {publishError}
               </p>
-            )}
-
-            {publishSuccess && (
-              <p style={{ color: 'green' }}>{publishSuccess}</p>
             )}
 
             <button
@@ -863,7 +946,10 @@ export default function App() {
               <>
                 <label className="uploadbutton">
                   <ImagePlus size={18} />
-                  {avatarFile ? 'Выбрать другое фото' : 'Изменить фотографию'}
+                  {avatarFile
+                    ? 'Выбрать другое фото'
+                    : 'Изменить фотографию'}
+
                   <input
                     className="fileinput"
                     type="file"
@@ -876,7 +962,9 @@ export default function App() {
                   />
                 </label>
 
-                <p className="hint">JPG, PNG или WebP. Максимум 5 МБ.</p>
+                <p className="hint">
+                  JPG, PNG или WebP. Максимум 5 МБ.
+                </p>
 
                 {avatarFile && (
                   <div>
@@ -886,7 +974,9 @@ export default function App() {
                       disabled={avatarSaving}
                     >
                       <Save size={16} />
-                      {avatarSaving ? 'Загружаем...' : 'Сохранить фотографию'}
+                      {avatarSaving
+                        ? 'Загружаем...'
+                        : 'Сохранить фотографию'}
                     </button>
 
                     <button
@@ -900,11 +990,15 @@ export default function App() {
                 )}
 
                 {avatarError && (
-                  <p style={{ color: '#b42318' }}>{avatarError}</p>
+                  <p style={{ color: '#b42318' }}>
+                    {avatarError}
+                  </p>
                 )}
 
                 {avatarSuccess && (
-                  <p style={{ color: 'green' }}>{avatarSuccess}</p>
+                  <p style={{ color: 'green' }}>
+                    {avatarSuccess}
+                  </p>
                 )}
               </>
             )}
@@ -930,8 +1024,13 @@ export default function App() {
                 {profile && (
                   <>
                     <p>Роль: {profile.role}</p>
-                    <button className="primary" onClick={startEditing}>
-                      <Pencil size={16} /> Редактировать профиль
+
+                    <button
+                      className="primary"
+                      onClick={startEditing}
+                    >
+                      <Pencil size={16} />
+                      Редактировать профиль
                     </button>
                   </>
                 )}
@@ -961,7 +1060,9 @@ export default function App() {
                   />
                 </label>
 
-                <p className="hint">{editBio.length}/300 символов</p>
+                <p className="hint">
+                  {editBio.length}/300 символов
+                </p>
 
                 <button
                   className="primary"
@@ -994,7 +1095,10 @@ export default function App() {
             {profileLoading && <p>Загружаем профиль...</p>}
 
             {profileError && (
-              <div style={{ color: '#b42318', overflowWrap: 'anywhere' }}>
+              <div style={{
+                color: '#b42318',
+                overflowWrap: 'anywhere'
+              }}>
                 <b>Ошибка загрузки профиля</b>
                 <p>{profileError}</p>
               </div>
@@ -1011,7 +1115,9 @@ export default function App() {
             <div className="warning">
               <b>Демонстрационный экран</b>
               <p>
-                SUPER_ADMIN ещё не активирован. Реальные права назначаются сервером после проверки Telegram initData и Telegram ID.
+                SUPER_ADMIN ещё не активирован. Реальные права
+                назначаются сервером после проверки Telegram initData
+                и Telegram ID.
               </p>
             </div>
           </section>
