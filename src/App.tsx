@@ -9,9 +9,11 @@ import {
 } from 'lucide-react';
 
 type Post = {
-  id: number;
+  id: string;
+  userId: string;
   text: string;
   author: string;
+  authorAvatar: string | null;
   category: string;
   likes: number;
   comments: number;
@@ -30,38 +32,17 @@ type Profile = {
   bio: string | null;
 };
 
-const seed: Post[] = [
-  {
-    id: 1,
-    text: 'Иногда самые важные слова живут не на страницах, а в тишине между ними.',
-    author: 'Лейла',
-    category: 'Мысли',
-    likes: 128,
-    comments: 14
-  },
-  {
-    id: 2,
-    text: 'И у каждого сердца есть свой язык, на котором оно разговаривает с миром.',
-    author: 'Марьям',
-    category: 'Поэзия',
-    likes: 96,
-    comments: 8
-  },
-  {
-    id: 3,
-    text: 'Береги в себе свет — даже в те дни, когда вокруг пасмурно.',
-    author: 'Амина',
-    category: 'Цитаты',
-    likes: 74,
-    comments: 11
-  }
-];
-
-type Tab = 'Лента' | 'Поиск' | 'Создать' | 'Подборки' | 'Профиль' | 'Админ';
+type Tab =
+  | 'Лента'
+  | 'Поиск'
+  | 'Создать'
+  | 'Подборки'
+  | 'Профиль'
+  | 'Админ';
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('Лента');
-  const [posts, setPosts] = useState<Post[]>(seed);
+  const [posts, setPosts] = useState<Post[]>([]);
   const [cat, setCat] = useState('Все');
   const [query, setQuery] = useState('');
   const [draft, setDraft] = useState('');
@@ -85,10 +66,16 @@ export default function App() {
   const [avatarError, setAvatarError] = useState('');
   const [avatarSuccess, setAvatarSuccess] = useState('');
 
+  const [feedLoading, setFeedLoading] = useState(true);
+  const [feedError, setFeedError] = useState('');
+  const [publishing, setPublishing] = useState(false);
+  const [publishError, setPublishError] = useState('');
+  const [publishSuccess, setPublishSuccess] = useState('');
+
   const [notice, setNotice] = useState(true);
   const [photo, setPhoto] = useState<string | undefined>();
 
-  // Освобождаем временный адрес предпросмотра фотографии
+  // Освобождаем временный адрес предпросмотра аватара
   useEffect(() => {
     return () => {
       if (avatarPreview) {
@@ -97,13 +84,15 @@ export default function App() {
     };
   }, [avatarPreview]);
 
-  // Авторизация и загрузка профиля
+  // Авторизация и загрузка профиля и публикаций
   useEffect(() => {
     let cancelled = false;
 
-    const loadProfile = async () => {
+    const loadData = async () => {
       setProfileLoading(true);
+      setFeedLoading(true);
       setProfileError('');
+      setFeedError('');
 
       try {
         const telegram = window.Telegram?.WebApp;
@@ -146,33 +135,37 @@ export default function App() {
           );
         }
 
-        const { data, error } = await client
-          .from('profiles')
-          .select(
-            'id, username, first_name, last_name, avatar_url, role, display_name, bio'
-          )
-          .eq('id', authData.user.id)
-          .maybeSingle();
+        const userId = authData.user.id;
+
+        // Загружаем профиль
+        const { data: profileData, error: profileQueryError } =
+          await client
+            .from('profiles')
+            .select(
+              'id, username, first_name, last_name, avatar_url, role, display_name, bio'
+            )
+            .eq('id', userId)
+            .maybeSingle();
 
         if (cancelled) return;
 
-        if (error) {
+        if (profileQueryError) {
           throw new Error(
-            `Ошибка загрузки профиля: ${error.message}`
+            `Ошибка загрузки профиля: ${profileQueryError.message}`
           );
         }
 
-        if (!data) {
+        if (!profileData) {
           throw new Error('Профиль не найден в базе данных.');
         }
 
-        setProfile(data as Profile);
+        setProfile(profileData as Profile);
 
         const displayName =
-          data.display_name ||
-          (data.username
-            ? `@${data.username}`
-            : [data.first_name, data.last_name]
+          profileData.display_name ||
+          (profileData.username
+            ? `@${profileData.username}`
+            : [profileData.first_name, profileData.last_name]
                 .filter(Boolean)
                 .join(' '));
 
@@ -180,7 +173,42 @@ export default function App() {
           setTelegramName(displayName);
         }
 
-        console.log('ПРОФИЛЬ УСПЕШНО ЗАГРУЖЕН');
+        setProfileLoading(false);
+
+        // Загружаем настоящую ленту
+        const { data: postsData, error: postsQueryError } =
+          await client
+            .from('posts')
+            .select(
+              'id, user_id, content, category, image_url, author_name, author_avatar_url, created_at'
+            )
+            .order('created_at', { ascending: false });
+
+        if (cancelled) return;
+
+        if (postsQueryError) {
+          throw new Error(
+            `Ошибка загрузки ленты: ${postsQueryError.message}`
+          );
+        }
+
+        const loadedPosts: Post[] = (postsData ?? []).map(
+          (item: any) => ({
+            id: String(item.id),
+            userId: item.user_id,
+            text: item.content,
+            author: item.author_name || 'Участник',
+            authorAvatar: item.author_avatar_url ?? null,
+            category: item.category || 'Мысли',
+            likes: 0,
+            comments: 0,
+            liked: false,
+            image: item.image_url ?? undefined
+          })
+        );
+
+        setPosts(loadedPosts);
+        console.log('ЛЕНТА УСПЕШНО ЗАГРУЖЕНА');
 
       } catch (error) {
         const message = error instanceof Error
@@ -189,18 +217,20 @@ export default function App() {
 
         if (!cancelled) {
           setProfileError(message);
+          setFeedError(message);
         }
 
-        console.error('ОШИБКА ПРОФИЛЯ:', error);
+        console.error('ОШИБКА ЗАГРУЗКИ ДАННЫХ:', error);
 
       } finally {
         if (!cancelled) {
           setProfileLoading(false);
+          setFeedLoading(false);
         }
       }
     };
 
-    void loadProfile();
+    void loadData();
 
     return () => {
       cancelled = true;
@@ -292,17 +322,17 @@ export default function App() {
   const chooseAvatar = (file?: File) => {
     if (!file) return;
 
+    setAvatarError('');
+    setAvatarSuccess('');
+
     const allowedTypes = [
       'image/jpeg',
       'image/png',
       'image/webp'
     ];
 
-    setAvatarError('');
-    setAvatarSuccess('');
-
     if (!allowedTypes.includes(file.type)) {
-      setAvatarError('Выбери фотографию в формате JPG, PNG или WebP.');
+      setAvatarError('Выбери фотографию JPG, PNG или WebP.');
       return;
     }
 
@@ -315,7 +345,7 @@ export default function App() {
     setAvatarPreview(URL.createObjectURL(file));
   };
 
-  // Загрузка фотографии в Supabase Storage
+  // Загрузка аватара
   const saveAvatar = async () => {
     const client = supabase;
 
@@ -327,8 +357,6 @@ export default function App() {
     setAvatarSaving(true);
     setAvatarError('');
     setAvatarSuccess('');
-
-    let uploadedPath: string | null = null;
 
     try {
       const { data: authData, error: authError } =
@@ -342,13 +370,13 @@ export default function App() {
         throw new Error('Нельзя изменить фотографию чужого профиля.');
       }
 
-      const extensionByType: Record<string, string> = {
+      const extensions: Record<string, string> = {
         'image/jpeg': 'jpg',
         'image/png': 'png',
         'image/webp': 'webp'
       };
 
-      const extension = extensionByType[avatarFile.type];
+      const extension = extensions[avatarFile.type];
 
       if (!extension) {
         throw new Error('Неподдерживаемый формат фотографии.');
@@ -357,7 +385,6 @@ export default function App() {
       const filePath =
         `${profile.id}/avatar-${Date.now()}.${extension}`;
 
-      // Загружаем файл в личную папку пользователя
       const { error: uploadError } = await client.storage
         .from('avatars')
         .upload(filePath, avatarFile, {
@@ -372,9 +399,6 @@ export default function App() {
         );
       }
 
-      uploadedPath = filePath;
-
-      // Получаем публичную ссылку на загруженное изображение
       const { data: publicUrlData } = client.storage
         .from('avatars')
         .getPublicUrl(filePath);
@@ -385,7 +409,6 @@ export default function App() {
         throw new Error('Не удалось получить ссылку на фотографию.');
       }
 
-      // Сохраняем ссылку в профиле
       const { data, error: updateError } = await client
         .from('profiles')
         .update({
@@ -407,7 +430,6 @@ export default function App() {
       setAvatarFile(null);
       setAvatarPreview(null);
       setAvatarSuccess('Фотография успешно сохранена!');
-      setAvatarError('');
 
     } catch (error) {
       const message = error instanceof Error
@@ -429,16 +451,108 @@ export default function App() {
     setAvatarSuccess('');
   };
 
-  const shown = posts.filter(
-    p =>
-      (cat === 'Все' || p.category === cat) &&
-      (tab !== 'Поиск' ||
-        (p.text + p.author).toLowerCase().includes(query.toLowerCase()))
-  );
+  // Публикация текста в Supabase
+  const publish = async () => {
+    const client = supabase;
 
-  const like = (id: number) => {
-    setPosts((ps: Post[]) =>
-      ps.map((p: Post) =>
+    if (!client) {
+      setPublishError('Supabase не подключён.');
+      return;
+    }
+
+    if (!draft.trim()) {
+      setPublishError('Напиши текст публикации.');
+      return;
+    }
+
+    // Временный preview URL нельзя сохранять как ссылку на изображение
+    if (photo) {
+      setPublishError(
+        'Пока сохраняются текстовые публикации. Убери выбранное фото: загрузку изображений в публикации подключим отдельно.'
+      );
+      return;
+    }
+
+    setPublishing(true);
+    setPublishError('');
+    setPublishSuccess('');
+
+    try {
+      const { data: authData, error: authError } =
+        await client.auth.getUser();
+
+      if (authError || !authData.user) {
+        throw new Error('Сначала войди через Telegram.');
+      }
+
+      const userId = authData.user.id;
+
+      const authorName =
+        name.trim() ||
+        profile?.display_name ||
+        [profile?.first_name, profile?.last_name]
+          .filter(Boolean)
+          .join(' ') ||
+        telegramName ||
+        'Участник';
+
+      // Сохраняем новую публикацию
+      const { data, error } = await client
+        .from('posts')
+        .insert({
+          user_id: userId,
+          content: draft.trim(),
+          category: cat === 'Все' ? 'Мысли' : cat,
+          image_url: null,
+          author_name: authorName,
+          author_avatar_url: profile?.avatar_url ?? null
+        })
+        .select(
+          'id, user_id, content, category, image_url, author_name, author_avatar_url, created_at'
+        )
+        .single();
+
+      if (error) {
+        throw new Error(error.message);
+      }
+
+      const newPost: Post = {
+        id: String(data.id),
+        userId: data.user_id,
+        text: data.content,
+        author: data.author_name || authorName,
+        authorAvatar: data.author_avatar_url ?? null,
+        category: data.category || 'Мысли',
+        likes: 0,
+        comments: 0,
+        liked: false,
+        image: data.image_url ?? undefined
+      };
+
+      setPosts(current => [newPost, ...current]);
+
+      setDraft('');
+      setName('');
+      setPublishSuccess('Публикация сохранена!');
+      setTab('Лента');
+
+    } catch (error) {
+      const message = error instanceof Error
+        ? error.message
+        : String(error);
+
+      setPublishError(message);
+      console.error('ОШИБКА ПУБЛИКАЦИИ:', error);
+
+    } finally {
+      setPublishing(false);
+    }
+  };
+
+  // Локальные лайки — постоянное сохранение подключим отдельно
+  const like = (id: string) => {
+    setPosts(current =>
+      current.map(p =>
         p.id === id
           ? {
               ...p,
@@ -450,32 +564,18 @@ export default function App() {
     );
   };
 
+  // Предпросмотр фотографии для будущей публикации
   const choosePhoto = (file?: File) => {
     if (!file || !file.type.startsWith('image/')) return;
     setPhoto(URL.createObjectURL(file));
   };
 
-  const publish = () => {
-    if (!draft.trim()) return;
-
-    setPosts([
-      {
-        id: Date.now(),
-        text: draft.trim(),
-        author: name.trim() || telegramName || 'Вы',
-        category: 'Мысли',
-        likes: 0,
-        comments: 0,
-        image: photo
-      },
-      ...posts
-    ]);
-
-    setDraft('');
-    setName('');
-    setPhoto(undefined);
-    setTab('Лента');
-  };
+  const shown = posts.filter(
+    p =>
+      (cat === 'Все' || p.category === cat) &&
+      (tab !== 'Поиск' ||
+        (p.text + p.author).toLowerCase().includes(query.toLowerCase()))
+  );
 
   return (
     <div className="shell">
@@ -514,7 +614,10 @@ export default function App() {
                 <small>СЕГОДНЯ В СООБЩЕСТВЕ</small>
                 <h2>Лента</h2>
               </div>
-              <button className="outline" onClick={() => setTab('Создать')}>
+              <button
+                className="outline"
+                onClick={() => setTab('Создать')}
+              >
                 <Plus size={15} /> Написать
               </button>
             </div>
@@ -529,7 +632,6 @@ export default function App() {
                 <h2>Поиск</h2>
               </div>
             </div>
-
             <div className="search">
               <Search />
               <input
@@ -558,11 +660,50 @@ export default function App() {
               ))}
             </div>
 
+            {feedLoading && (
+              <p className="hint">Загружаем публикации...</p>
+            )}
+
+            {feedError && (
+              <p style={{ color: '#b42318', overflowWrap: 'anywhere' }}>
+                Ошибка загрузки ленты: {feedError}
+              </p>
+            )}
+
+            {!feedLoading && !feedError && shown.length === 0 && (
+              <div className="empty">
+                <BookOpen />
+                <b>Пока нет публикаций</b>
+                <p>Стань первым, кто поделится своей мыслью!</p>
+                <button
+                  className="primary"
+                  onClick={() => setTab('Создать')}
+                >
+                  <Plus size={16} /> Написать публикацию
+                </button>
+              </div>
+            )}
+
             <div className="feed">
               {shown.map(p => (
                 <article className="post" key={p.id}>
                   <div className="posttop">
-                    <span className="avatar">{p.author[0]}</span>
+                    <span className="avatar">
+                      {p.authorAvatar ? (
+                        <img
+                          src={p.authorAvatar}
+                          alt="Аватар автора"
+                          style={{
+                            width: 36,
+                            height: 36,
+                            borderRadius: '50%',
+                            objectFit: 'cover'
+                          }}
+                        />
+                      ) : (
+                        p.author[0] || 'У'
+                      )}
+                    </span>
                     <div>
                       <b>{p.author}</b>
                       <small>Литературный дневник</small>
@@ -582,7 +723,7 @@ export default function App() {
 
                   <div className="meta">
                     <span>{p.category}</span>
-                    <span>Недавно</span>
+                    <span>Публикация</span>
                   </div>
 
                   <div className="actions">
@@ -657,21 +798,29 @@ export default function App() {
               )}
 
               <p className="hint">
-                Сейчас фотография публикации показывается только в предварительном просмотре.
+                Текстовые публикации уже сохраняются в базе.
+                Загрузку фотографий в публикации подключим отдельно.
               </p>
             </div>
 
+            {publishError && (
+              <p style={{ color: '#b42318', overflowWrap: 'anywhere' }}>
+                {publishError}
+              </p>
+            )}
+
+            {publishSuccess && (
+              <p style={{ color: 'green' }}>{publishSuccess}</p>
+            )}
+
             <button
               className="primary"
-              disabled={!draft.trim()}
+              disabled={publishing || !draft.trim()}
               onClick={publish}
             >
-              <Send size={16} /> Опубликовать в демо-ленте
+              <Send size={16} />
+              {publishing ? 'Публикуем...' : 'Опубликовать'}
             </button>
-
-            <p className="hint">
-              Демонстрационный режим: публикации пока не сохраняются в базе.
-            </p>
           </section>
         )}
 
@@ -715,7 +864,6 @@ export default function App() {
                 <label className="uploadbutton">
                   <ImagePlus size={18} />
                   {avatarFile ? 'Выбрать другое фото' : 'Изменить фотографию'}
-
                   <input
                     className="fileinput"
                     type="file"
@@ -752,15 +900,11 @@ export default function App() {
                 )}
 
                 {avatarError && (
-                  <p style={{ color: '#b42318' }}>
-                    {avatarError}
-                  </p>
+                  <p style={{ color: '#b42318' }}>{avatarError}</p>
                 )}
 
                 {avatarSuccess && (
-                  <p style={{ color: 'green' }}>
-                    {avatarSuccess}
-                  </p>
+                  <p style={{ color: 'green' }}>{avatarSuccess}</p>
                 )}
               </>
             )}
@@ -786,7 +930,6 @@ export default function App() {
                 {profile && (
                   <>
                     <p>Роль: {profile.role}</p>
-
                     <button className="primary" onClick={startEditing}>
                       <Pencil size={16} /> Редактировать профиль
                     </button>
