@@ -67,8 +67,8 @@ export default function App() {
   const [draft, setDraft] = useState('');
   const [name, setName] = useState('');
   const [telegramName, setTelegramName] = useState('');
-  const [profile, setProfile] = useState<Profile | null>(null);
 
+  const [profile, setProfile] = useState<Profile | null>(null);
   const [profileError, setProfileError] = useState('');
   const [profileLoading, setProfileLoading] = useState(true);
 
@@ -79,8 +79,23 @@ export default function App() {
   const [profileSaveError, setProfileSaveError] = useState('');
   const [profileSaveSuccess, setProfileSaveSuccess] = useState('');
 
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
+  const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
+  const [avatarSaving, setAvatarSaving] = useState(false);
+  const [avatarError, setAvatarError] = useState('');
+  const [avatarSuccess, setAvatarSuccess] = useState('');
+
   const [notice, setNotice] = useState(true);
   const [photo, setPhoto] = useState<string | undefined>();
+
+  // Освобождаем временный адрес предпросмотра фотографии
+  useEffect(() => {
+    return () => {
+      if (avatarPreview) {
+        URL.revokeObjectURL(avatarPreview);
+      }
+    };
+  }, [avatarPreview]);
 
   // Авторизация и загрузка профиля
   useEffect(() => {
@@ -209,7 +224,7 @@ export default function App() {
     setIsEditing(true);
   };
 
-  // Сохранение изменений в Supabase
+  // Сохранение имени и описания
   const saveProfile = async () => {
     const client = supabase;
 
@@ -271,6 +286,147 @@ export default function App() {
     } finally {
       setProfileSaving(false);
     }
+  };
+
+  // Выбор аватара
+  const chooseAvatar = (file?: File) => {
+    if (!file) return;
+
+    const allowedTypes = [
+      'image/jpeg',
+      'image/png',
+      'image/webp'
+    ];
+
+    setAvatarError('');
+    setAvatarSuccess('');
+
+    if (!allowedTypes.includes(file.type)) {
+      setAvatarError('Выбери фотографию в формате JPG, PNG или WebP.');
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      setAvatarError('Фотография должна быть не больше 5 МБ.');
+      return;
+    }
+
+    setAvatarFile(file);
+    setAvatarPreview(URL.createObjectURL(file));
+  };
+
+  // Загрузка фотографии в Supabase Storage
+  const saveAvatar = async () => {
+    const client = supabase;
+
+    if (!client || !profile || !avatarFile) {
+      setAvatarError('Сначала выбери фотографию.');
+      return;
+    }
+
+    setAvatarSaving(true);
+    setAvatarError('');
+    setAvatarSuccess('');
+
+    let uploadedPath: string | null = null;
+
+    try {
+      const { data: authData, error: authError } =
+        await client.auth.getUser();
+
+      if (authError || !authData.user) {
+        throw new Error('Не удалось подтвердить пользователя.');
+      }
+
+      if (authData.user.id !== profile.id) {
+        throw new Error('Нельзя изменить фотографию чужого профиля.');
+      }
+
+      const extensionByType: Record<string, string> = {
+        'image/jpeg': 'jpg',
+        'image/png': 'png',
+        'image/webp': 'webp'
+      };
+
+      const extension = extensionByType[avatarFile.type];
+
+      if (!extension) {
+        throw new Error('Неподдерживаемый формат фотографии.');
+      }
+
+      const filePath =
+        `${profile.id}/avatar-${Date.now()}.${extension}`;
+
+      // Загружаем файл в личную папку пользователя
+      const { error: uploadError } = await client.storage
+        .from('avatars')
+        .upload(filePath, avatarFile, {
+          contentType: avatarFile.type,
+          cacheControl: '3600',
+          upsert: false
+        });
+
+      if (uploadError) {
+        throw new Error(
+          `Ошибка загрузки фотографии: ${uploadError.message}`
+        );
+      }
+
+      uploadedPath = filePath;
+
+      // Получаем публичную ссылку на загруженное изображение
+      const { data: publicUrlData } = client.storage
+        .from('avatars')
+        .getPublicUrl(filePath);
+
+      const avatarUrl = publicUrlData.publicUrl;
+
+      if (!avatarUrl) {
+        throw new Error('Не удалось получить ссылку на фотографию.');
+      }
+
+      // Сохраняем ссылку в профиле
+      const { data, error: updateError } = await client
+        .from('profiles')
+        .update({
+          avatar_url: avatarUrl
+        })
+        .eq('id', profile.id)
+        .select(
+          'id, username, first_name, last_name, avatar_url, role, display_name, bio'
+        )
+        .single();
+
+      if (updateError) {
+        throw new Error(
+          `Фотография загружена, но профиль не обновлён: ${updateError.message}`
+        );
+      }
+
+      setProfile(data as Profile);
+      setAvatarFile(null);
+      setAvatarPreview(null);
+      setAvatarSuccess('Фотография успешно сохранена!');
+      setAvatarError('');
+
+    } catch (error) {
+      const message = error instanceof Error
+        ? error.message
+        : String(error);
+
+      setAvatarError(message);
+      console.error('ОШИБКА АВАТАРА:', error);
+
+    } finally {
+      setAvatarSaving(false);
+    }
+  };
+
+  const cancelAvatar = () => {
+    setAvatarFile(null);
+    setAvatarPreview(null);
+    setAvatarError('');
+    setAvatarSuccess('');
   };
 
   const shown = posts.filter(
@@ -535,20 +691,78 @@ export default function App() {
           <section className="panel center">
             <small>ТВОЁ ПРОСТРАНСТВО</small>
 
-            {profile?.avatar_url ? (
-              <img
-                src={profile.avatar_url}
-                alt="Фото профиля"
-                style={{
-                  width: 100,
-                  height: 100,
-                  borderRadius: '50%',
-                  objectFit: 'cover',
-                  margin: '20px auto'
-                }}
-              />
-            ) : (
-              <div className="profilemark">ت</div>
+            <div>
+              {avatarPreview || profile?.avatar_url ? (
+                <img
+                  src={avatarPreview || profile?.avatar_url || ''}
+                  alt="Фото профиля"
+                  style={{
+                    width: 120,
+                    height: 120,
+                    borderRadius: '50%',
+                    objectFit: 'cover',
+                    margin: '20px auto',
+                    display: 'block'
+                  }}
+                />
+              ) : (
+                <div className="profilemark">ت</div>
+              )}
+            </div>
+
+            {profile && (
+              <>
+                <label className="uploadbutton">
+                  <ImagePlus size={18} />
+                  {avatarFile ? 'Выбрать другое фото' : 'Изменить фотографию'}
+
+                  <input
+                    className="fileinput"
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    disabled={avatarSaving}
+                    onChange={e => {
+                      chooseAvatar(e.target.files?.[0]);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+
+                <p className="hint">JPG, PNG или WebP. Максимум 5 МБ.</p>
+
+                {avatarFile && (
+                  <div>
+                    <button
+                      className="primary"
+                      onClick={saveAvatar}
+                      disabled={avatarSaving}
+                    >
+                      <Save size={16} />
+                      {avatarSaving ? 'Загружаем...' : 'Сохранить фотографию'}
+                    </button>
+
+                    <button
+                      className="outline"
+                      onClick={cancelAvatar}
+                      disabled={avatarSaving}
+                    >
+                      Отмена
+                    </button>
+                  </div>
+                )}
+
+                {avatarError && (
+                  <p style={{ color: '#b42318' }}>
+                    {avatarError}
+                  </p>
+                )}
+
+                {avatarSuccess && (
+                  <p style={{ color: 'green' }}>
+                    {avatarSuccess}
+                  </p>
+                )}
+              </>
             )}
 
             {!isEditing ? (
@@ -567,18 +781,13 @@ export default function App() {
                     : telegramName || 'Имя пока не получено'}
                 </p>
 
-                {profile?.bio && (
-                  <p>{profile.bio}</p>
-                )}
+                {profile?.bio && <p>{profile.bio}</p>}
 
                 {profile && (
                   <>
                     <p>Роль: {profile.role}</p>
 
-                    <button
-                      className="primary"
-                      onClick={startEditing}
-                    >
+                    <button className="primary" onClick={startEditing}>
                       <Pencil size={16} /> Редактировать профиль
                     </button>
                   </>
@@ -609,9 +818,7 @@ export default function App() {
                   />
                 </label>
 
-                <p className="hint">
-                  {editBio.length}/300 символов
-                </p>
+                <p className="hint">{editBio.length}/300 символов</p>
 
                 <button
                   className="primary"
@@ -641,24 +848,10 @@ export default function App() {
               </>
             )}
 
-            {profileSaveSuccess && (
-              <p style={{ color: 'green' }}>
-                {profileSaveSuccess}
-              </p>
-            )}
-
-            {profileLoading && (
-              <p>Загружаем профиль...</p>
-            )}
+            {profileLoading && <p>Загружаем профиль...</p>}
 
             {profileError && (
-              <div
-                style={{
-                  color: '#b42318',
-                  padding: '12px',
-                  overflowWrap: 'anywhere'
-                }}
-              >
+              <div style={{ color: '#b42318', overflowWrap: 'anywhere' }}>
                 <b>Ошибка загрузки профиля</b>
                 <p>{profileError}</p>
               </div>
