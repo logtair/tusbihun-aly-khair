@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from 'react';
 import { verifyTelegramUser } from './telegram-auth';
 import { supabase } from './lib/supabase';
@@ -73,6 +72,8 @@ export default function App() {
 
   const [feedLoading, setFeedLoading] = useState(true);
   const [feedError, setFeedError] = useState('');
+  const [likeError, setLikeError] = useState('');
+  const [likingPosts, setLikingPosts] = useState<string[]>([]);
 
   const [draftImage, setDraftImage] = useState<File | null>(null);
   const [photo, setPhoto] = useState<string | undefined>();
@@ -105,6 +106,7 @@ export default function App() {
       setFeedLoading(true);
       setProfileError('');
       setFeedError('');
+      setLikeError('');
 
       try {
         const telegram = window.Telegram?.WebApp;
@@ -206,6 +208,32 @@ export default function App() {
           );
         }
 
+        // Загружаем все лайки, чтобы показать счётчик и отметить
+        // публикации, которым текущий пользователь уже поставил лайк.
+        const { data: likesData, error: likesQueryError } = await client
+          .from('post_likes')
+          .select('post_id, user_id');
+
+        if (cancelled) return;
+
+        if (likesQueryError) {
+          throw new Error(
+            `Ошибка загрузки лайков: ${likesQueryError.message}`
+          );
+        }
+
+        const likeCounts = new Map<string, number>();
+        const likedPostIds = new Set<string>();
+
+        for (const likeItem of likesData ?? []) {
+          const postId = String(likeItem.post_id);
+          likeCounts.set(postId, (likeCounts.get(postId) ?? 0) + 1);
+
+          if (likeItem.user_id === userId) {
+            likedPostIds.add(postId);
+          }
+        }
+
         const loadedPosts: Post[] = (postsData ?? []).map(
           (item: any) => ({
             id: String(item.id),
@@ -214,15 +242,15 @@ export default function App() {
             author: item.author_name || 'Участник',
             authorAvatar: item.author_avatar_url ?? null,
             category: item.category || 'Мысли',
-            likes: 0,
+            likes: likeCounts.get(String(item.id)) ?? 0,
             comments: 0,
-            liked: false,
+            liked: likedPostIds.has(String(item.id)),
             image: item.image_url ?? undefined
           })
         );
 
         setPosts(loadedPosts);
-        console.log('ЛЕНТА УСПЕШНО ЗАГРУЖЕНА');
+        console.log('ЛЕНТА И ЛАЙКИ УСПЕШНО ЗАГРУЖЕНЫ');
 
       } catch (error) {
         const message = error instanceof Error
@@ -638,19 +666,81 @@ export default function App() {
     }
   };
 
-  // Локальные лайки — постоянное сохранение подключим отдельно
-  const like = (id: string) => {
-    setPosts(current =>
-      current.map(p =>
-        p.id === id
-          ? {
-              ...p,
-              liked: !p.liked,
-              likes: p.likes + (p.liked ? -1 : 1)
-            }
-          : p
-      )
-    );
+  // Сохраняем лайк в Supabase или удаляем его при повторном нажатии
+  const like = async (id: string) => {
+    const client = supabase;
+
+    if (!client || !profile) {
+      setLikeError('Не удалось определить пользователя. Перезагрузи приложение.');
+      return;
+    }
+
+    const post = posts.find(item => item.id === id);
+
+    if (!post || likingPosts.includes(id)) {
+      return;
+    }
+
+    setLikingPosts(current => [...current, id]);
+    setLikeError('');
+
+    try {
+      if (post.liked) {
+        const { error } = await client
+          .from('post_likes')
+          .delete()
+          .eq('post_id', id)
+          .eq('user_id', profile.id);
+
+        if (error) {
+          throw new Error(error.message);
+        }
+
+        setPosts(current =>
+          current.map(item =>
+            item.id === id
+              ? {
+                  ...item,
+                  liked: false,
+                  likes: Math.max(0, item.likes - 1)
+                }
+              : item
+          )
+        );
+      } else {
+        const { error } = await client
+          .from('post_likes')
+          .insert({
+            post_id: id,
+            user_id: profile.id
+          });
+
+        if (error) {
+          throw new Error(error.message);
+        }
+
+        setPosts(current =>
+          current.map(item =>
+            item.id === id
+              ? {
+                  ...item,
+                  liked: true,
+                  likes: item.likes + 1
+                }
+              : item
+          )
+        );
+      }
+    } catch (error) {
+      const message = error instanceof Error
+        ? error.message
+        : String(error);
+
+      setLikeError(`Не удалось сохранить лайк: ${message}`);
+      console.error('ОШИБКА ЛАЙКА:', error);
+    } finally {
+      setLikingPosts(current => current.filter(postId => postId !== id));
+    }
   };
 
   const shown = posts.filter(
@@ -766,6 +856,12 @@ export default function App() {
               </p>
             )}
 
+            {likeError && (
+              <p style={{ color: '#b42318', overflowWrap: 'anywhere' }}>
+                {likeError}
+              </p>
+            )}
+
             {!feedLoading && !feedError && shown.length === 0 && (
               <div className="empty">
                 <BookOpen />
@@ -828,7 +924,9 @@ export default function App() {
                   <div className="actions">
                     <button
                       className={p.liked ? 'liked' : ''}
-                      onClick={() => like(p.id)}
+                      onClick={() => void like(p.id)}
+                      disabled={likingPosts.includes(p.id)}
+                      aria-label={p.liked ? 'Убрать лайк' : 'Поставить лайк'}
                     >
                       <Heart size={17} />{p.likes}
                     </button>
