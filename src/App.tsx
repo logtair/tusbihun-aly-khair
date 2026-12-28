@@ -46,15 +46,12 @@ const allowedImageTypes = [
   'image/webp'
 ];
 
-const seed: Post[] = [];
-
 export default function App() {
   const [tab, setTab] = useState<Tab>('Лента');
-  const [posts, setPosts] = useState<Post[]>(seed);
+  const [posts, setPosts] = useState<Post[]>([]);
   const [cat, setCat] = useState('Все');
   const [query, setQuery] = useState('');
   const [draft, setDraft] = useState('');
-  const [name, setName] = useState('');
   const [telegramName, setTelegramName] = useState('');
 
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -85,20 +82,21 @@ export default function App() {
 
   const [notice, setNotice] = useState(true);
 
-  // Освобождаем временные адреса фотографий
+  // Освобождаем временный адрес предпросмотра аватара
   useEffect(() => {
     if (!avatarPreview) return;
 
     return () => URL.revokeObjectURL(avatarPreview);
   }, [avatarPreview]);
 
+  // Освобождаем временный адрес фотографии публикации
   useEffect(() => {
     if (!photo) return;
 
     return () => URL.revokeObjectURL(photo);
   }, [photo]);
 
-  // Авторизация и загрузка профиля и ленты
+  // Авторизация и загрузка профиля и публикаций
   useEffect(() => {
     let cancelled = false;
 
@@ -191,7 +189,7 @@ export default function App() {
 
         setProfileLoading(false);
 
-        // Загружаем публикации из Supabase
+        // Загружаем настоящую ленту
         const { data: postsData, error: postsQueryError } =
           await client
             .from('posts')
@@ -476,7 +474,7 @@ export default function App() {
     setPhoto(undefined);
   };
 
-  // Публикация текста и фотографии в Supabase
+  // Автоматическое имя автора из профиля и публикация
   const publish = async () => {
     const client = supabase;
 
@@ -494,8 +492,6 @@ export default function App() {
     setPublishError('');
     setPublishSuccess('');
 
-    let uploadedPath: string | null = null;
-
     try {
       const { data: authData, error: authError } =
         await client.auth.getUser();
@@ -504,20 +500,26 @@ export default function App() {
         throw new Error('Сначала войди через Telegram.');
       }
 
-      const userId = authData.user.id;
+      if (!profile || profile.id !== authData.user.id) {
+        throw new Error('Не удалось загрузить твой профиль.');
+      }
 
+      // Имя автора автоматически берётся из профиля
       const authorName =
-        name.trim() ||
-        profile?.display_name ||
-        [profile?.first_name, profile?.last_name]
+        profile.display_name?.trim() ||
+        [profile.first_name, profile.last_name]
           .filter(Boolean)
           .join(' ') ||
+        (profile.username ? `@${profile.username}` : '') ||
         telegramName ||
         'Участник';
 
-      // Если фото выбрано, загружаем его в Storage
+      // Аватар автора берётся из профиля
+      const authorAvatar = profile.avatar_url ?? null;
+
       let imageUrl: string | null = null;
 
+      // Загружаем фотографию публикации
       if (draftImage) {
         const extensions: Record<string, string> = {
           'image/jpeg': 'jpg',
@@ -532,7 +534,7 @@ export default function App() {
         }
 
         const filePath =
-          `${userId}/${crypto.randomUUID()}.${extension}`;
+          `${profile.id}/${crypto.randomUUID()}.${extension}`;
 
         const { error: uploadError } = await client.storage
           .from('post-images')
@@ -548,9 +550,6 @@ export default function App() {
           );
         }
 
-        uploadedPath = filePath;
-
-        // Получаем публичную ссылку
         const { data: urlData } = client.storage
           .from('post-images')
           .getPublicUrl(filePath);
@@ -558,16 +557,16 @@ export default function App() {
         imageUrl = urlData.publicUrl;
       }
 
-      // Сохраняем публикацию в таблицу posts
+      // Сохраняем публикацию
       const { data, error } = await client
         .from('posts')
         .insert({
-          user_id: userId,
+          user_id: profile.id,
           content: draft.trim(),
           category: 'Мысли',
           image_url: imageUrl,
           author_name: authorName,
-          author_avatar_url: profile?.avatar_url ?? null
+          author_avatar_url: authorAvatar
         })
         .select(
           'id, user_id, content, category, image_url, author_name, author_avatar_url, created_at'
@@ -580,7 +579,6 @@ export default function App() {
         );
       }
 
-      // Добавляем новую публикацию в начало ленты
       const newPost: Post = {
         id: String(data.id),
         userId: data.user_id,
@@ -597,7 +595,6 @@ export default function App() {
       setPosts(current => [newPost, ...current]);
 
       setDraft('');
-      setName('');
       setDraftImage(null);
       setPhoto(undefined);
       setPublishSuccess('Публикация успешно сохранена!');
@@ -828,14 +825,17 @@ export default function App() {
             <small>ТВОИ СЛОВА</small>
             <h2>Новая публикация</h2>
 
-            <label>
-              Имя или псевдоним
-              <input
-                value={name}
-                onChange={e => setName(e.target.value)}
-                placeholder="Как к тебе обращаться?"
-              />
-            </label>
+            <p className="hint">
+              Автор: <strong>
+                {profile?.display_name ||
+                  [profile?.first_name, profile?.last_name]
+                    .filter(Boolean)
+                    .join(' ') ||
+                  (profile?.username ? `@${profile.username}` : '') ||
+                  telegramName ||
+                  'Загружаем профиль...'}
+              </strong>
+            </p>
 
             <label>
               Текст публикации
@@ -898,7 +898,7 @@ export default function App() {
 
             <button
               className="primary"
-              disabled={publishing || !draft.trim()}
+              disabled={publishing || !draft.trim() || profileLoading || !profile}
               onClick={publish}
             >
               <Send size={16} />
@@ -974,9 +974,7 @@ export default function App() {
                       disabled={avatarSaving}
                     >
                       <Save size={16} />
-                      {avatarSaving
-                        ? 'Загружаем...'
-                        : 'Сохранить фотографию'}
+                      {avatarSaving ? 'Загружаем...' : 'Сохранить фотографию'}
                     </button>
 
                     <button
