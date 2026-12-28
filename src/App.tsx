@@ -5,7 +5,7 @@ import { supabase } from './lib/supabase';
 import {
   BookOpen, Search, Plus, Bookmark, UserRound, Heart,
   MessageCircle, ShieldCheck, Bell, MoreHorizontal, X,
-  Send, Sparkles, ImagePlus, Trash2
+  Send, Sparkles, ImagePlus, Trash2, Pencil, Save
 } from 'lucide-react';
 
 type Post = {
@@ -20,11 +20,14 @@ type Post = {
 };
 
 type Profile = {
+  id: string;
   username: string | null;
   first_name: string | null;
   last_name: string | null;
   avatar_url: string | null;
   role: string;
+  display_name: string | null;
+  bio: string | null;
 };
 
 const seed: Post[] = [
@@ -65,12 +68,21 @@ export default function App() {
   const [name, setName] = useState('');
   const [telegramName, setTelegramName] = useState('');
   const [profile, setProfile] = useState<Profile | null>(null);
+
   const [profileError, setProfileError] = useState('');
   const [profileLoading, setProfileLoading] = useState(true);
+
+  const [isEditing, setIsEditing] = useState(false);
+  const [editDisplayName, setEditDisplayName] = useState('');
+  const [editBio, setEditBio] = useState('');
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileSaveError, setProfileSaveError] = useState('');
+  const [profileSaveSuccess, setProfileSaveSuccess] = useState('');
+
   const [notice, setNotice] = useState(true);
   const [photo, setPhoto] = useState<string | undefined>();
 
-  // Авторизация и загрузка настоящего профиля
+  // Авторизация и загрузка профиля
   useEffect(() => {
     let cancelled = false;
 
@@ -83,12 +95,9 @@ export default function App() {
         const client = supabase;
 
         if (!client) {
-          throw new Error(
-            'Supabase не подключён. Проверь настройки подключения.'
-          );
+          throw new Error('Supabase не подключён.');
         }
 
-        // Получаем имя из Telegram
         const telegramUser = telegram?.initDataUnsafe?.user;
 
         if (telegramUser) {
@@ -103,40 +112,30 @@ export default function App() {
           }
         }
 
-        // Проверяем Telegram initData
         if (!telegram?.initData) {
           throw new Error(
-            'Telegram не передал данные авторизации. Открой приложение через кнопку бота.'
+            'Открой приложение через кнопку бота в Telegram.'
           );
         }
 
-        // Проверяем пользователя на сервере и устанавливаем сессию
         await verifyTelegramUser();
 
         if (cancelled) return;
 
-        // Получаем авторизованного пользователя Supabase
         const { data: authData, error: authError } =
           await client.auth.getUser();
 
-        if (cancelled) return;
-
-        if (authError) {
+        if (authError || !authData.user) {
           throw new Error(
-            `Не удалось получить сессию Supabase: ${authError.message}`
+            authError?.message || 'Пользователь Supabase не найден.'
           );
         }
 
-        if (!authData.user) {
-          throw new Error(
-            'Supabase не вернул авторизованного пользователя.'
-          );
-        }
-
-        // Загружаем только профиль текущего пользователя
         const { data, error } = await client
           .from('profiles')
-          .select('username, first_name, last_name, avatar_url, role')
+          .select(
+            'id, username, first_name, last_name, avatar_url, role, display_name, bio'
+          )
           .eq('id', authData.user.id)
           .maybeSingle();
 
@@ -144,23 +143,23 @@ export default function App() {
 
         if (error) {
           throw new Error(
-            `Ошибка чтения профиля из базы: ${error.message}`
+            `Ошибка загрузки профиля: ${error.message}`
           );
         }
 
         if (!data) {
-          throw new Error(
-            'Пользователь авторизован, но его запись не найдена в таблице profiles.'
-          );
+          throw new Error('Профиль не найден в базе данных.');
         }
 
         setProfile(data as Profile);
 
-        const displayName = data.username
-          ? `@${data.username}`
-          : [data.first_name, data.last_name]
-              .filter(Boolean)
-              .join(' ');
+        const displayName =
+          data.display_name ||
+          (data.username
+            ? `@${data.username}`
+            : [data.first_name, data.last_name]
+                .filter(Boolean)
+                .join(' '));
 
         if (displayName) {
           setTelegramName(displayName);
@@ -177,7 +176,7 @@ export default function App() {
           setProfileError(message);
         }
 
-        console.error('ОШИБКА ЗАГРУЗКИ ПРОФИЛЯ:', error);
+        console.error('ОШИБКА ПРОФИЛЯ:', error);
 
       } finally {
         if (!cancelled) {
@@ -192,6 +191,87 @@ export default function App() {
       cancelled = true;
     };
   }, []);
+
+  // Начало редактирования профиля
+  const startEditing = () => {
+    if (!profile) return;
+
+    const currentName =
+      profile.display_name ||
+      [profile.first_name, profile.last_name]
+        .filter(Boolean)
+        .join(' ');
+
+    setEditDisplayName(currentName);
+    setEditBio(profile.bio ?? '');
+    setProfileSaveError('');
+    setProfileSaveSuccess('');
+    setIsEditing(true);
+  };
+
+  // Сохранение изменений в Supabase
+  const saveProfile = async () => {
+    const client = supabase;
+
+    if (!client || !profile) {
+      setProfileSaveError('Не удалось подключиться к профилю.');
+      return;
+    }
+
+    if (!editDisplayName.trim()) {
+      setProfileSaveError('Укажи отображаемое имя.');
+      return;
+    }
+
+    setProfileSaving(true);
+    setProfileSaveError('');
+    setProfileSaveSuccess('');
+
+    try {
+      const { data: authData, error: authError } =
+        await client.auth.getUser();
+
+      if (authError || !authData.user) {
+        throw new Error('Не удалось подтвердить пользователя.');
+      }
+
+      if (authData.user.id !== profile.id) {
+        throw new Error('Профиль не принадлежит текущему пользователю.');
+      }
+
+      const { data, error } = await client
+        .from('profiles')
+        .update({
+          display_name: editDisplayName.trim(),
+          bio: editBio.trim() || null
+        })
+        .eq('id', profile.id)
+        .select(
+          'id, username, first_name, last_name, avatar_url, role, display_name, bio'
+        )
+        .single();
+
+      if (error) {
+        throw new Error(error.message);
+      }
+
+      setProfile(data as Profile);
+      setTelegramName(editDisplayName.trim());
+      setIsEditing(false);
+      setProfileSaveSuccess('Изменения успешно сохранены!');
+
+    } catch (error) {
+      const message = error instanceof Error
+        ? error.message
+        : String(error);
+
+      setProfileSaveError(message);
+      console.error('ОШИБКА СОХРАНЕНИЯ ПРОФИЛЯ:', error);
+
+    } finally {
+      setProfileSaving(false);
+    }
+  };
 
   const shown = posts.filter(
     p =>
@@ -421,7 +501,7 @@ export default function App() {
               )}
 
               <p className="hint">
-                Можно выбрать изображение с устройства. Сейчас фото показывается в предварительном просмотре.
+                Сейчас фотография публикации показывается только в предварительном просмотре.
               </p>
             </div>
 
@@ -434,7 +514,7 @@ export default function App() {
             </button>
 
             <p className="hint">
-              Демонстрационный режим: публикации и фотографии пока не сохраняются в базе.
+              Демонстрационный режим: публикации пока не сохраняются в базе.
             </p>
           </section>
         )}
@@ -471,48 +551,117 @@ export default function App() {
               <div className="profilemark">ت</div>
             )}
 
-            <h2>
-              {profile
-                ? [profile.first_name, profile.last_name]
-                    .filter(Boolean)
-                    .join(' ') || 'Мой профиль'
-                : 'Мой профиль'}
-            </h2>
+            {!isEditing ? (
+              <>
+                <h2>
+                  {profile?.display_name ||
+                    [profile?.first_name, profile?.last_name]
+                      .filter(Boolean)
+                      .join(' ') ||
+                    'Мой профиль'}
+                </h2>
 
-            <p>
-              {profile?.username
-                ? `@${profile.username}`
-                : telegramName || 'Имя пока не получено'}
-            </p>
+                <p>
+                  {profile?.username
+                    ? `@${profile.username}`
+                    : telegramName || 'Имя пока не получено'}
+                </p>
 
-            {profile && (
-              <p>Роль: {profile.role}</p>
+                {profile?.bio && (
+                  <p>{profile.bio}</p>
+                )}
+
+                {profile && (
+                  <>
+                    <p>Роль: {profile.role}</p>
+
+                    <button
+                      className="primary"
+                      onClick={startEditing}
+                    >
+                      <Pencil size={16} /> Редактировать профиль
+                    </button>
+                  </>
+                )}
+              </>
+            ) : (
+              <>
+                <h2>Редактирование профиля</h2>
+
+                <label>
+                  Отображаемое имя
+                  <input
+                    value={editDisplayName}
+                    onChange={e => setEditDisplayName(e.target.value)}
+                    placeholder="Твоё имя или псевдоним"
+                    maxLength={60}
+                  />
+                </label>
+
+                <label>
+                  О себе
+                  <textarea
+                    rows={4}
+                    value={editBio}
+                    onChange={e => setEditBio(e.target.value)}
+                    placeholder="Расскажи немного о себе..."
+                    maxLength={300}
+                  />
+                </label>
+
+                <p className="hint">
+                  {editBio.length}/300 символов
+                </p>
+
+                <button
+                  className="primary"
+                  disabled={profileSaving || !editDisplayName.trim()}
+                  onClick={saveProfile}
+                >
+                  <Save size={16} />
+                  {profileSaving ? 'Сохраняем...' : 'Сохранить'}
+                </button>
+
+                <button
+                  className="outline"
+                  disabled={profileSaving}
+                  onClick={() => {
+                    setIsEditing(false);
+                    setProfileSaveError('');
+                  }}
+                >
+                  Отмена
+                </button>
+
+                {profileSaveError && (
+                  <p style={{ color: '#b42318' }}>
+                    {profileSaveError}
+                  </p>
+                )}
+              </>
+            )}
+
+            {profileSaveSuccess && (
+              <p style={{ color: 'green' }}>
+                {profileSaveSuccess}
+              </p>
             )}
 
             {profileLoading && (
-              <p>Загружаем данные профиля...</p>
+              <p>Загружаем профиль...</p>
             )}
 
             {profileError && (
               <div
-                role="alert"
                 style={{
                   color: '#b42318',
-                  background: '#fff0ee',
                   padding: '12px',
-                  borderRadius: '10px',
-                  marginTop: '14px',
-                  overflowWrap: 'anywhere',
-                  textAlign: 'left'
+                  overflowWrap: 'anywhere'
                 }}
               >
-                <b>Не удалось загрузить профиль</b>
+                <b>Ошибка загрузки профиля</b>
                 <p>{profileError}</p>
               </div>
-            )}
-
-            {!profileError && !profileLoading && profile && (
-              <p>Профиль успешно загружен из Supabase.</p>
             )}
 
             <p>Рады видеть тебя в Тусбихун аля хайр!</p>
@@ -526,7 +675,7 @@ export default function App() {
             <div className="warning">
               <b>Демонстрационный экран</b>
               <p>
-                SUPER_ADMIN ещё не активирован. Реальные права будут назначаться сервером после проверки Telegram initData и твоего Telegram ID. Эта кнопка не предоставляет административных полномочий.
+                SUPER_ADMIN ещё не активирован. Реальные права назначаются сервером после проверки Telegram initData и Telegram ID.
               </p>
             </div>
           </section>
