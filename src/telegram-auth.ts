@@ -32,9 +32,10 @@ export async function verifyTelegramUser() {
 
   const result = await response.json();
 
-  if (!response.ok) {
-    throw new Error(result.error || 'Не удалось проверить Telegram');
-  }
+if (!response.ok) {
+  console.error('ОШИБКА TELEGRAM AUTH:', response.status, result);
+  throw new Error(result.error || `Ошибка сервера: ${response.status}`);
+}
 
   if (
     !result.session?.access_token ||

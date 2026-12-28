@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { verifyTelegramUser } from './telegram-auth';
+import { supabase } from './lib/supabase';
 import {
   BookOpen, Search, Plus, Bookmark, UserRound, Heart,
   MessageCircle, ShieldCheck, Bell, MoreHorizontal, X,
@@ -58,9 +59,12 @@ export default function App() {
 useEffect(() => {
   const telegram = window.Telegram?.WebApp;
 
-  if (!telegram?.initData) {
-    return;
-  }
+      if (!telegram?.initData) {
+  console.error('TELEGRAM INIT DATA ОТСУТСТВУЕТ');
+  return;
+}
+
+console.log('TELEGRAM INIT DATA ПОЛУЧЕНА');
 
   verifyTelegramUser()
     .then((user) => {
@@ -310,12 +314,17 @@ useEffect(() => {
           </section>
         )}
 
-        {tab === 'Профиль' && (
+                {tab === 'Профиль' && (
           <section className="panel center">
             <small>ТВОЁ ПРОСТРАНСТВО</small>
             <div className="profilemark">ت</div>
             <h2>Мой профиль</h2>
-            <p>Профиль подключится после настройки авторизации Telegram.</p>
+            <p>
+              {name
+                ? `Вы вошли как ${name}`
+                : 'Данные Telegram ещё загружаются.'}
+            </p>
+            <p>Рады видеть тебя в Тусбихун аля хайр!</p>
           </section>
         )}
 
