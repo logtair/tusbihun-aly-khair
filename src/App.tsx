@@ -1,6 +1,7 @@
 
 import { useEffect, useState } from 'react';
 import { verifyTelegramUser } from './telegram-auth';
+import { supabase } from './lib/supabase';
 import {
   BookOpen, Search, Plus, Bookmark, UserRound, Heart,
   MessageCircle, ShieldCheck, Bell, MoreHorizontal, X,
@@ -55,52 +56,78 @@ export default function App() {
   const [draft, setDraft] = useState('');
   const [name, setName] = useState('');
   const [telegramName, setTelegramName] = useState('');
+  const [profile, setProfile] = useState<{
+  username: string | null;
+  first_name: string | null;
+  last_name: string | null;
+  avatar_url: string | null;
+  role: string;
+} | null>(null);
   const [notice, setNotice] = useState(true);
   const [photo, setPhoto] = useState<string | undefined>();
 
   // Получение имени пользователя и проверка авторизации
   useEffect(() => {
-    const telegram = window.Telegram?.WebApp;
+  const telegram = window.Telegram?.WebApp;
+  const client = supabase;
 
-    const telegramUser = telegram?.initDataUnsafe?.user;
+  if (!client) {
+    console.error('Supabase не подключён');
+    return;
+  }
 
-    // Показываем имя из данных Telegram
-    if (telegramUser) {
-      const displayName = telegramUser.username
-        ? `@${telegramUser.username}`
-        : [telegramUser.first_name, telegramUser.last_name]
+  const telegramUser = telegram?.initDataUnsafe?.user;
+
+  if (telegramUser) {
+    const displayName = telegramUser.username
+      ? `@${telegramUser.username}`
+      : [telegramUser.first_name, telegramUser.last_name]
+          .filter(Boolean)
+          .join(' ');
+
+    if (displayName) {
+      setTelegramName(displayName);
+    }
+  }
+
+  if (!telegram?.initData) {
+    console.error('TELEGRAM INIT DATA ОТСУТСТВУЕТ');
+    return;
+  }
+
+  verifyTelegramUser()
+    .then(async () => {
+      const { data, error } = await client
+        .from('profiles')
+        .select('username, first_name, last_name, avatar_url, role')
+        .maybeSingle();
+
+      if (error) {
+        console.error('ОШИБКА ЗАГРУЗКИ ПРОФИЛЯ:', error);
+        return;
+      }
+
+      if (!data) {
+        console.error('ПРОФИЛЬ НЕ НАЙДЕН');
+        return;
+      }
+
+      setProfile(data);
+
+      const displayName = data.username
+        ? `@${data.username}`
+        : [data.first_name, data.last_name]
             .filter(Boolean)
             .join(' ');
 
       if (displayName) {
         setTelegramName(displayName);
       }
-    }
-
-    // Проверяем авторизацию на сервере
-    if (!telegram?.initData) {
-      console.error('TELEGRAM INIT DATA ОТСУТСТВУЕТ');
-      return;
-    }
-
-    console.log('TELEGRAM INIT DATA ПОЛУЧЕНА');
-
-    verifyTelegramUser()
-      .then((user) => {
-        const displayName = user.username
-          ? `@${user.username}`
-          : [user.first_name, user.last_name]
-              .filter(Boolean)
-              .join(' ');
-
-        if (displayName) {
-          setTelegramName(displayName);
-        }
-      })
-      .catch((error) => {
-        console.error('Ошибка авторизации:', error);
-      });
-  }, []);
+    })
+    .catch((error) => {
+      console.error('ОШИБКА АВТОРИЗАЦИИ:', error);
+    });
+}, []);
 
   const shown = posts.filter(
     p =>
@@ -349,18 +376,46 @@ export default function App() {
         )}
 
         {tab === 'Профиль' && (
-          <section className="panel center">
-            <small>ТВОЁ ПРОСТРАНСТВО</small>
-            <div className="profilemark">ت</div>
-            <h2>Мой профиль</h2>
-            <p>
-              {telegramName
-                ? `Вы вошли как ${telegramName}`
-                : 'Данные Telegram ещё загружаются.'}
-            </p>
-            <p>Рады видеть тебя в Тусбихун аля хайр!</p>
-          </section>
-        )}
+  <section className="panel center">
+    <small>ТВОЁ ПРОСТРАНСТВО</small>
+
+    {profile?.avatar_url ? (
+      <img
+        src={profile.avatar_url}
+        alt="Фото профиля"
+        style={{
+          width: 100,
+          height: 100,
+          borderRadius: '50%',
+          objectFit: 'cover',
+          margin: '20px auto'
+        }}
+      />
+    ) : (
+      <div className="profilemark">ت</div>
+    )}
+
+    <h2>
+      {profile
+        ? [profile.first_name, profile.last_name]
+            .filter(Boolean)
+            .join(' ') || 'Мой профиль'
+        : 'Мой профиль'}
+    </h2>
+
+    <p>
+      {profile?.username
+        ? `@${profile.username}`
+        : telegramName || 'Загрузка профиля...'}
+    </p>
+
+    {profile && (
+      <p>Роль: {profile.role}</p>
+    )}
+
+    <p>Рады видеть тебя в Тусбихун аля хайр!</p>
+  </section>
+)}
 
         {tab === 'Админ' && (
           <section className="panel">
