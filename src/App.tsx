@@ -468,13 +468,13 @@ export default function App() {
     setPhoto(URL.createObjectURL(file));
   };
 
-  // Удаление выбранной фотографии из формы
+  // Удаление выбранной фотографии
   const removeDraftPhoto = () => {
     setDraftImage(null);
     setPhoto(undefined);
   };
 
-  // Автоматическое имя автора из профиля и публикация
+  // Публикация текста и фотографии
   const publish = async () => {
     const client = supabase;
 
@@ -491,6 +491,8 @@ export default function App() {
     setPublishing(true);
     setPublishError('');
     setPublishSuccess('');
+
+    let uploadedPath: string | null = null;
 
     try {
       const { data: authData, error: authError } =
@@ -519,7 +521,7 @@ export default function App() {
 
       let imageUrl: string | null = null;
 
-      // Загружаем фотографию публикации
+      // Загружаем выбранную фотографию в Supabase Storage
       if (draftImage) {
         const extensions: Record<string, string> = {
           'image/jpeg': 'jpg',
@@ -531,6 +533,10 @@ export default function App() {
 
         if (!extension) {
           throw new Error('Неподдерживаемый формат фотографии.');
+        }
+
+        if (draftImage.size > 10 * 1024 * 1024) {
+          throw new Error('Фотография больше 10 МБ.');
         }
 
         const filePath =
@@ -546,10 +552,13 @@ export default function App() {
 
         if (uploadError) {
           throw new Error(
-            `Не удалось загрузить фотографию: ${uploadError.message}`
+            `Ошибка загрузки фотографии: ${uploadError.message}`
           );
         }
 
+        uploadedPath = filePath;
+
+        // Получаем публичную ссылку
         const { data: urlData } = client.storage
           .from('post-images')
           .getPublicUrl(filePath);
@@ -557,7 +566,7 @@ export default function App() {
         imageUrl = urlData.publicUrl;
       }
 
-      // Сохраняем публикацию
+      // Сохраняем публикацию в таблицу posts
       const { data, error } = await client
         .from('posts')
         .insert({
@@ -579,6 +588,7 @@ export default function App() {
         );
       }
 
+      // Создаём публикацию для отображения в ленте
       const newPost: Post = {
         id: String(data.id),
         userId: data.user_id,
@@ -594,11 +604,14 @@ export default function App() {
 
       setPosts(current => [newPost, ...current]);
 
+      // Файл теперь привязан к сохранённой публикации
+      uploadedPath = null;
+
       setDraft('');
       setDraftImage(null);
       setPhoto(undefined);
-      setPublishSuccess('Публикация успешно сохранена!');
       setPublishError('');
+      setPublishSuccess('Публикация успешно сохранена!');
       setTab('Лента');
 
     } catch (error) {
@@ -608,6 +621,17 @@ export default function App() {
 
       setPublishError(message);
       console.error('ОШИБКА ПУБЛИКАЦИИ:', error);
+
+      // Удаляем загруженный файл, если публикация не сохранилась
+      if (uploadedPath && client) {
+        const { error: cleanupError } = await client.storage
+          .from('post-images')
+          .remove([uploadedPath]);
+
+        if (cleanupError) {
+          console.error('ОШИБКА УДАЛЕНИЯ ВРЕМЕННОГО ФАЙЛА:', cleanupError);
+        }
+      }
 
     } finally {
       setPublishing(false);
@@ -734,7 +758,10 @@ export default function App() {
             )}
 
             {feedError && (
-              <p style={{ color: '#b42318', overflowWrap: 'anywhere' }}>
+              <p style={{
+                color: '#b42318',
+                overflowWrap: 'anywhere'
+              }}>
                 Ошибка загрузки ленты: {feedError}
               </p>
             )}
