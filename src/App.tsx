@@ -19,6 +19,14 @@ type Post = {
   image?: string;
 };
 
+type Profile = {
+  username: string | null;
+  first_name: string | null;
+  last_name: string | null;
+  avatar_url: string | null;
+  role: string;
+};
+
 const seed: Post[] = [
   {
     id: 1,
@@ -56,78 +64,91 @@ export default function App() {
   const [draft, setDraft] = useState('');
   const [name, setName] = useState('');
   const [telegramName, setTelegramName] = useState('');
-  const [profile, setProfile] = useState<{
-  username: string | null;
-  first_name: string | null;
-  last_name: string | null;
-  avatar_url: string | null;
-  role: string;
-} | null>(null);
+  const [profile, setProfile] = useState<Profile | null>(null);
   const [notice, setNotice] = useState(true);
   const [photo, setPhoto] = useState<string | undefined>();
 
-  // Получение имени пользователя и проверка авторизации
+  // Авторизация и загрузка профиля пользователя
   useEffect(() => {
-  const telegram = window.Telegram?.WebApp;
-  const client = supabase;
+    const telegram = window.Telegram?.WebApp;
+    const client = supabase;
 
-  if (!client) {
-    console.error('Supabase не подключён');
-    return;
-  }
-
-  const telegramUser = telegram?.initDataUnsafe?.user;
-
-  if (telegramUser) {
-    const displayName = telegramUser.username
-      ? `@${telegramUser.username}`
-      : [telegramUser.first_name, telegramUser.last_name]
-          .filter(Boolean)
-          .join(' ');
-
-    if (displayName) {
-      setTelegramName(displayName);
+    if (!client) {
+      console.error('SUPABASE НЕ ПОДКЛЮЧЁН');
+      return;
     }
-  }
 
-  if (!telegram?.initData) {
-    console.error('TELEGRAM INIT DATA ОТСУТСТВУЕТ');
-    return;
-  }
+    // Получаем имя из Telegram
+    const telegramUser = telegram?.initDataUnsafe?.user;
 
-  verifyTelegramUser()
-    .then(async () => {
-      const { data, error } = await client
-        .from('profiles')
-        .select('username, first_name, last_name, avatar_url, role')
-        .maybeSingle();
-
-      if (error) {
-        console.error('ОШИБКА ЗАГРУЗКИ ПРОФИЛЯ:', error);
-        return;
-      }
-
-      if (!data) {
-        console.error('ПРОФИЛЬ НЕ НАЙДЕН');
-        return;
-      }
-
-      setProfile(data);
-
-      const displayName = data.username
-        ? `@${data.username}`
-        : [data.first_name, data.last_name]
+    if (telegramUser) {
+      const displayName = telegramUser.username
+        ? `@${telegramUser.username}`
+        : [telegramUser.first_name, telegramUser.last_name]
             .filter(Boolean)
             .join(' ');
 
       if (displayName) {
         setTelegramName(displayName);
       }
-    })
-    .catch((error) => {
-      console.error('ОШИБКА АВТОРИЗАЦИИ:', error);
-    });
-}, []);
+    }
+
+    // Проверяем наличие Telegram initData
+    if (!telegram?.initData) {
+      console.error('TELEGRAM INIT DATA ОТСУТСТВУЕТ');
+      return;
+    }
+
+    // Проверяем Telegram на сервере и устанавливаем сессию Supabase
+    verifyTelegramUser()
+      .then(async () => {
+        // Получаем именно авторизованного пользователя Supabase
+        const { data: authData, error: authError } =
+          await client.auth.getUser();
+
+        if (authError || !authData.user) {
+          console.error(
+            'ПОЛЬЗОВАТЕЛЬ SUPABASE НЕ НАЙДЕН:',
+            authError
+          );
+          return;
+        }
+
+        // Загружаем только его собственный профиль
+        const { data, error } = await client
+          .from('profiles')
+          .select('username, first_name, last_name, avatar_url, role')
+          .eq('id', authData.user.id)
+          .maybeSingle();
+
+        if (error) {
+          console.error('ОШИБКА ЗАГРУЗКИ ПРОФИЛЯ:', error);
+          return;
+        }
+
+        if (!data) {
+          console.error('ПРОФИЛЬ В SUPABASE НЕ НАЙДЕН');
+          return;
+        }
+
+        setProfile(data as Profile);
+
+        const displayName = data.username
+          ? `@${data.username}`
+          : [data.first_name, data.last_name]
+              .filter(Boolean)
+              .join(' ');
+
+        if (displayName) {
+          setTelegramName(displayName);
+        }
+
+        console.log('ПРОФИЛЬ УСПЕШНО ЗАГРУЖЕН');
+      })
+      .catch((error) => {
+        console.error('ОШИБКА АВТОРИЗАЦИИ:', error);
+      });
+  }, []);
 
   const shown = posts.filter(
     p =>
@@ -140,7 +161,11 @@ export default function App() {
     setPosts((ps: Post[]) =>
       ps.map((p: Post) =>
         p.id === id
-          ? { ...p, liked: !p.liked, likes: p.likes + (p.liked ? -1 : 1) }
+          ? {
+              ...p,
+              liked: !p.liked,
+              likes: p.likes + (p.liked ? -1 : 1)
+            }
           : p
       )
     );
@@ -225,6 +250,7 @@ export default function App() {
                 <h2>Поиск</h2>
               </div>
             </div>
+
             <div className="search">
               <Search />
               <input
@@ -239,7 +265,10 @@ export default function App() {
         {(tab === 'Лента' || tab === 'Поиск') && (
           <>
             <div className="chips">
-              {['Все', 'Поэзия', 'Проза', 'Цитаты', 'Мысли', 'Любовь', 'Философия', 'Литература'].map(c => (
+              {[
+                'Все', 'Поэзия', 'Проза', 'Цитаты',
+                'Мысли', 'Любовь', 'Философия', 'Литература'
+              ].map(c => (
                 <button
                   className={cat === c ? 'chip active' : 'chip'}
                   onClick={() => setCat(c)}
@@ -263,7 +292,11 @@ export default function App() {
                   </div>
 
                   {p.image && (
-                    <img className="postimage" src={p.image} alt="Фото публикации" />
+                    <img
+                      className="postimage"
+                      src={p.image}
+                      alt="Фото публикации"
+                    />
                   )}
 
                   <div className="copy">{p.text}</div>
@@ -376,46 +409,46 @@ export default function App() {
         )}
 
         {tab === 'Профиль' && (
-  <section className="panel center">
-    <small>ТВОЁ ПРОСТРАНСТВО</small>
+          <section className="panel center">
+            <small>ТВОЁ ПРОСТРАНСТВО</small>
 
-    {profile?.avatar_url ? (
-      <img
-        src={profile.avatar_url}
-        alt="Фото профиля"
-        style={{
-          width: 100,
-          height: 100,
-          borderRadius: '50%',
-          objectFit: 'cover',
-          margin: '20px auto'
-        }}
-      />
-    ) : (
-      <div className="profilemark">ت</div>
-    )}
+            {profile?.avatar_url ? (
+              <img
+                src={profile.avatar_url}
+                alt="Фото профиля"
+                style={{
+                  width: 100,
+                  height: 100,
+                  borderRadius: '50%',
+                  objectFit: 'cover',
+                  margin: '20px auto'
+                }}
+              />
+            ) : (
+              <div className="profilemark">ت</div>
+            )}
 
-    <h2>
-      {profile
-        ? [profile.first_name, profile.last_name]
-            .filter(Boolean)
-            .join(' ') || 'Мой профиль'
-        : 'Мой профиль'}
-    </h2>
+            <h2>
+              {profile
+                ? [profile.first_name, profile.last_name]
+                    .filter(Boolean)
+                    .join(' ') || 'Мой профиль'
+                : 'Мой профиль'}
+            </h2>
 
-    <p>
-      {profile?.username
-        ? `@${profile.username}`
-        : telegramName || 'Загрузка профиля...'}
-    </p>
+            <p>
+              {profile?.username
+                ? `@${profile.username}`
+                : telegramName || 'Загрузка профиля...'}
+            </p>
 
-    {profile && (
-      <p>Роль: {profile.role}</p>
-    )}
+            {profile && (
+              <p>Роль: {profile.role}</p>
+            )}
 
-    <p>Рады видеть тебя в Тусбихун аля хайр!</p>
-  </section>
-)}
+            <p>Рады видеть тебя в Тусбихун аля хайр!</p>
+          </section>
+        )}
 
         {tab === 'Админ' && (
           <section className="panel">
