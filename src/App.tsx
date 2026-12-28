@@ -57,12 +57,46 @@ export default function App() {
   const [notice, setNotice] = useState(true);
   const [photo, setPhoto] = useState<string | undefined>();
 useEffect(() => {
+  useEffect(() => {
   const telegram = window.Telegram?.WebApp;
 
-      if (!telegram?.initData) {
-  console.error('TELEGRAM INIT DATA ОТСУТСТВУЕТ');
-  return;
-}
+  // Показываем имя из Telegram
+  const telegramUser = telegram?.initDataUnsafe?.user;
+
+  if (telegramUser) {
+    const displayName = telegramUser.username
+      ? `@${telegramUser.username}`
+      : [telegramUser.first_name, telegramUser.last_name]
+          .filter(Boolean)
+          .join(' ');
+
+    if (displayName) {
+      setName(displayName);
+    }
+  }
+
+  // Серверная проверка авторизации
+  if (!telegram?.initData) {
+    console.error('TELEGRAM INIT DATA ОТСУТСТВУЕТ');
+    return;
+  }
+
+  verifyTelegramUser()
+    .then((user) => {
+      const displayName = user.username
+        ? `@${user.username}`
+        : [user.first_name, user.last_name]
+            .filter(Boolean)
+            .join(' ');
+
+      if (displayName) {
+        setName(displayName);
+      }
+    })
+    .catch((error) => {
+      console.error('Ошибка авторизации:', error);
+    });
+}, []);
 
 console.log('TELEGRAM INIT DATA ПОЛУЧЕНА');
 

@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/main.tsx","./src/telegram-auth.ts","./src/telegram.d.ts","./src/lib/supabase.ts","./src/lib/vite-env.d.ts"],"version":"5.6.3"}
