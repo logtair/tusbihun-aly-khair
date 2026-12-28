@@ -1,6 +1,6 @@
+
 import { useEffect, useState } from 'react';
 import { verifyTelegramUser } from './telegram-auth';
-import { supabase } from './lib/supabase';
 import {
   BookOpen, Search, Plus, Bookmark, UserRound, Heart,
   MessageCircle, ShieldCheck, Bell, MoreHorizontal, X,
@@ -49,69 +49,59 @@ type Tab = 'Лента' | 'Поиск' | 'Создать' | 'Подборки' |
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('Лента');
-  const [posts, setPosts] = useState(seed);
+  const [posts, setPosts] = useState<Post[]>(seed);
   const [cat, setCat] = useState('Все');
   const [query, setQuery] = useState('');
   const [draft, setDraft] = useState('');
   const [name, setName] = useState('');
+  const [telegramName, setTelegramName] = useState('');
   const [notice, setNotice] = useState(true);
   const [photo, setPhoto] = useState<string | undefined>();
-useEffect(() => {
+
+  // Получение имени пользователя и проверка авторизации
   useEffect(() => {
-  const telegram = window.Telegram?.WebApp;
+    const telegram = window.Telegram?.WebApp;
 
-  // Показываем имя из Telegram
-  const telegramUser = telegram?.initDataUnsafe?.user;
+    const telegramUser = telegram?.initDataUnsafe?.user;
 
-  if (telegramUser) {
-    const displayName = telegramUser.username
-      ? `@${telegramUser.username}`
-      : [telegramUser.first_name, telegramUser.last_name]
-          .filter(Boolean)
-          .join(' ');
-
-    if (displayName) {
-      setName(displayName);
-    }
-  }
-
-  // Серверная проверка авторизации
-  if (!telegram?.initData) {
-    console.error('TELEGRAM INIT DATA ОТСУТСТВУЕТ');
-    return;
-  }
-
-  verifyTelegramUser()
-    .then((user) => {
-      const displayName = user.username
-        ? `@${user.username}`
-        : [user.first_name, user.last_name]
+    // Показываем имя из данных Telegram
+    if (telegramUser) {
+      const displayName = telegramUser.username
+        ? `@${telegramUser.username}`
+        : [telegramUser.first_name, telegramUser.last_name]
             .filter(Boolean)
             .join(' ');
 
       if (displayName) {
-        setName(displayName);
+        setTelegramName(displayName);
       }
-    })
-    .catch((error) => {
-      console.error('Ошибка авторизации:', error);
-    });
-}, []);
+    }
 
-console.log('TELEGRAM INIT DATA ПОЛУЧЕНА');
+    // Проверяем авторизацию на сервере
+    if (!telegram?.initData) {
+      console.error('TELEGRAM INIT DATA ОТСУТСТВУЕТ');
+      return;
+    }
 
-  verifyTelegramUser()
-    .then((user) => {
-      if (user.username) {
-        setName(`@${user.username}`);
-      } else if (user.first_name) {
-        setName(user.first_name);
-      }
-    })
-    .catch((error) => {
-      console.error('Ошибка авторизации:', error);
-    });
-}, []);
+    console.log('TELEGRAM INIT DATA ПОЛУЧЕНА');
+
+    verifyTelegramUser()
+      .then((user) => {
+        const displayName = user.username
+          ? `@${user.username}`
+          : [user.first_name, user.last_name]
+              .filter(Boolean)
+              .join(' ');
+
+        if (displayName) {
+          setTelegramName(displayName);
+        }
+      })
+      .catch((error) => {
+        console.error('Ошибка авторизации:', error);
+      });
+  }, []);
+
   const shown = posts.filter(
     p =>
       (cat === 'Все' || p.category === cat) &&
@@ -141,7 +131,7 @@ console.log('TELEGRAM INIT DATA ПОЛУЧЕНА');
       {
         id: Date.now(),
         text: draft.trim(),
-        author: name || 'Вы',
+        author: name.trim() || telegramName || 'Вы',
         category: 'Мысли',
         likes: 0,
         comments: 0,
@@ -174,7 +164,9 @@ console.log('TELEGRAM INIT DATA ПОЛУЧЕНА');
           <div className="notice">
             <Sparkles size={16} />
             Место, где мысли обретают форму.
-            <button onClick={() => setNotice(false)}><X size={15} /></button>
+            <button onClick={() => setNotice(false)}>
+              <X size={15} />
+            </button>
           </div>
         )}
 
@@ -185,6 +177,7 @@ console.log('TELEGRAM INIT DATA ПОЛУЧЕНА');
               <h1>Слова, которые<br /><i>остаются.</i></h1>
               <p>Читай, сохраняй и делись тем, что трогает душу.</p>
             </section>
+
             <div className="heading">
               <div>
                 <small>СЕГОДНЯ В СООБЩЕСТВЕ</small>
@@ -254,7 +247,10 @@ console.log('TELEGRAM INIT DATA ПОЛУЧЕНА');
                   </div>
 
                   <div className="actions">
-                    <button className={p.liked ? 'liked' : ''} onClick={() => like(p.id)}>
+                    <button
+                      className={p.liked ? 'liked' : ''}
+                      onClick={() => like(p.id)}
+                    >
                       <Heart size={17} />{p.likes}
                     </button>
                     <button>
@@ -326,7 +322,11 @@ console.log('TELEGRAM INIT DATA ПОЛУЧЕНА');
               </p>
             </div>
 
-            <button className="primary" disabled={!draft.trim()} onClick={publish}>
+            <button
+              className="primary"
+              disabled={!draft.trim()}
+              onClick={publish}
+            >
               <Send size={16} /> Опубликовать в демо-ленте
             </button>
 
@@ -348,14 +348,14 @@ console.log('TELEGRAM INIT DATA ПОЛУЧЕНА');
           </section>
         )}
 
-                {tab === 'Профиль' && (
+        {tab === 'Профиль' && (
           <section className="panel center">
             <small>ТВОЁ ПРОСТРАНСТВО</small>
             <div className="profilemark">ت</div>
             <h2>Мой профиль</h2>
             <p>
-              {name
-                ? `Вы вошли как ${name}`
+              {telegramName
+                ? `Вы вошли как ${telegramName}`
                 : 'Данные Telegram ещё загружаются.'}
             </p>
             <p>Рады видеть тебя в Тусбихун аля хайр!</p>
@@ -395,7 +395,11 @@ console.log('TELEGRAM INIT DATA ПОЛУЧЕНА');
         ))}
       </nav>
 
-      <button className="admin" title="Демо-панель" onClick={() => setTab('Админ')}>
+      <button
+        className="admin"
+        title="Демо-панель"
+        onClick={() => setTab('Админ')}
+      >
         <ShieldCheck size={17} />
       </button>
 
