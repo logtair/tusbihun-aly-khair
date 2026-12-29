@@ -161,6 +161,9 @@ export default function App() {
     profile && adminRoles.includes(profile.role)
   );
 
+  // Показываем заставку до завершения первоначальной загрузки
+  const isAppLoading = profileLoading || feedLoading;
+
   // Освобождаем временный адрес предпросмотра аватара
   useEffect(() => {
     if (!avatarPreview) return;
@@ -2025,6 +2028,154 @@ export default function App() {
 
   return (
     <div className="shell">
+
+      {/* Заставка первоначальной загрузки приложения */}
+      {isAppLoading && (
+        <div
+          role="status"
+          aria-live="polite"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 999999,
+            width: '100%',
+            height: '100%',
+            minHeight: '100dvh',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            boxSizing: 'border-box',
+            padding: '24px',
+            paddingTop: 'max(24px, env(safe-area-inset-top))',
+            paddingBottom: 'max(24px, env(safe-area-inset-bottom))',
+            background: 'var(--tg-theme-bg-color, var(--app-background, var(--background, #f3eee5)))',
+            color: '#6f5c46',
+            overflow: 'hidden'
+          }}
+        >
+          <style>
+            {`
+              @keyframes tusbihunLogoPulse {
+                0%, 100% {
+                  transform: scale(1);
+                  opacity: 1;
+                }
+                50% {
+                  transform: scale(1.055);
+                  opacity: 0.84;
+                }
+              }
+
+              @keyframes tusbihunSpinner {
+                to {
+                  transform: rotate(360deg);
+                }
+              }
+
+              @keyframes tusbihunTextFade {
+                0%, 100% {
+                  opacity: 0.55;
+                }
+                50% {
+                  opacity: 1;
+                }
+              }
+
+              @keyframes tusbihunBar {
+                0% {
+                  transform: translateX(-120%);
+                }
+                100% {
+                  transform: translateX(250%);
+                }
+              }
+            `}
+          </style>
+
+          {/* Арабская буква по центру */}
+          <div
+            style={{
+              width: 112,
+              height: 112,
+              flexShrink: 0,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              borderRadius: 32,
+              background: 'rgba(255, 255, 255, 0.72)',
+              border: '1px solid rgba(120, 97, 68, 0.12)',
+              boxShadow: '0 14px 40px rgba(80, 60, 35, 0.10)',
+              color: '#88745b',
+              fontFamily: '"Noto Naskh Arabic", "Amiri", Georgia, serif',
+              fontSize: 76,
+              lineHeight: 1,
+              animation: 'tusbihunLogoPulse 2.2s ease-in-out infinite'
+            }}
+          >
+            ت
+          </div>
+
+          {/* Название приложения */}
+          <h1
+            style={{
+              margin: '28px 0 8px',
+              color: '#6f5c46',
+              fontFamily: 'Georgia, serif',
+              fontSize: 23,
+              fontWeight: 600,
+              letterSpacing: 0.2,
+              textAlign: 'center'
+            }}
+          >
+            Тусбихун аля хайр
+          </h1>
+
+          <p
+            style={{
+              margin: 0,
+              color: '#97866f',
+              fontSize: 14,
+              textAlign: 'center',
+              animation: 'tusbihunTextFade 2s ease-in-out infinite'
+            }}
+          >
+            Подготавливаем пространство…
+          </p>
+
+          {/* Круговой индикатор загрузки */}
+          <div
+            aria-hidden="true"
+            style={{
+              width: 34,
+              height: 34,
+              marginTop: 30,
+              borderRadius: '50%',
+              border: '3px solid rgba(136, 116, 91, 0.18)',
+              borderTopColor: '#88745b',
+              boxSizing: 'border-box',
+              animation: 'tusbihunSpinner 0.9s linear infinite'
+            }}
+          />
+
+          {/* Нижняя подпись */}
+          <div
+            style={{
+              position: 'absolute',
+              left: 20,
+              right: 20,
+              bottom: 'max(28px, env(safe-area-inset-bottom))',
+              color: '#a99b87',
+              fontSize: 10,
+              letterSpacing: 2,
+              textAlign: 'center'
+            }}
+          >
+            ПРОСТРАНСТВО СЛОВ И СМЫСЛОВ
+          </div>
+        </div>
+      )}
+
       <header>
         <div className="brand">
           <span className="mark"><BookOpen /></span>
