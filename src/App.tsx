@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { verifyTelegramUser } from './telegram-auth';
 import { supabase } from './lib/supabase';
 import {
   BookOpen, Search, Plus, Bookmark, UserRound, Heart,
   MessageCircle, ShieldCheck, Bell, MoreHorizontal, X,
-  Send, Sparkles, ImagePlus, Trash2, Pencil, Save
+  Send, Sparkles, ImagePlus, Trash2, Pencil, Save,
+  Users, Ban, CheckCircle, RefreshCw
 } from 'lucide-react';
 
 type Post = {
@@ -38,9 +39,12 @@ type Profile = {
   last_name: string | null;
   avatar_url: string | null;
   role: string;
+  status?: string | null;
   display_name: string | null;
   bio: string | null;
 };
+
+type AdminMember = Profile;
 
 type Tab =
   | 'Лента'
@@ -50,11 +54,33 @@ type Tab =
   | 'Профиль'
   | 'Админ';
 
+type MemberAction = {
+  userId: string;
+  action: 'block' | 'unblock';
+};
+
 const allowedImageTypes = [
   'image/jpeg',
   'image/png',
   'image/webp'
 ];
+
+const adminRoles = ['SUPER_ADMIN', 'ADMIN', 'MODERATOR'];
+
+const isBlockedStatus = (status?: string | null) => {
+  const value = (status ?? '').toLowerCase();
+
+  return ['blocked', 'banned', 'suspended'].includes(value);
+};
+
+const memberDisplayName = (member: Profile) => {
+  return member.display_name?.trim() ||
+    [member.first_name, member.last_name]
+      .filter(Boolean)
+      .join(' ') ||
+    (member.username ? `@${member.username}` : '') ||
+    'Участник';
+};
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('Лента');
@@ -111,6 +137,18 @@ export default function App() {
   const [postActionError, setPostActionError] = useState('');
   const [postActionSuccess, setPostActionSuccess] = useState('');
 
+  // Панель администратора
+  const [adminMembers, setAdminMembers] = useState<AdminMember[]>([]);
+  const [adminMembersLoading, setAdminMembersLoading] = useState(false);
+  const [adminError, setAdminError] = useState('');
+  const [adminMessage, setAdminMessage] = useState('');
+  const [memberSearch, setMemberSearch] = useState('');
+  const [memberAction, setMemberAction] = useState<MemberAction | null>(null);
+  const [memberActionId, setMemberActionId] = useState<string | null>(null);
+
+  const [confirmAdminPostId, setConfirmAdminPostId] = useState<string | null>(null);
+  const [adminDeletingPostId, setAdminDeletingPostId] = useState<string | null>(null);
+
   const [draftImage, setDraftImage] = useState<File | null>(null);
   const [photo, setPhoto] = useState<string | undefined>();
   const [publishing, setPublishing] = useState(false);
@@ -118,6 +156,10 @@ export default function App() {
   const [publishSuccess, setPublishSuccess] = useState('');
 
   const [notice, setNotice] = useState(true);
+
+  const isAdmin = Boolean(
+    profile && adminRoles.includes(profile.role)
+  );
 
   // Освобождаем временный адрес предпросмотра аватара
   useEffect(() => {
@@ -194,7 +236,7 @@ export default function App() {
           await client
             .from('profiles')
             .select(
-              'id, username, first_name, last_name, avatar_url, role, display_name, bio'
+              'id, username, first_name, last_name, avatar_url, role, status, display_name, bio'
             )
             .eq('id', userId)
             .maybeSingle();
@@ -247,9 +289,10 @@ export default function App() {
         }
 
         // Загружаем лайки
-        const { data: likesData, error: likesQueryError } = await client
-          .from('post_likes')
-          .select('post_id, user_id');
+        const { data: likesData, error: likesQueryError } =
+          await client
+            .from('post_likes')
+            .select('post_id, user_id');
 
         if (cancelled) return;
 
@@ -385,6 +428,71 @@ export default function App() {
     };
   }, []);
 
+  // Обновление списка участников
+  const refreshAdminMembers = useCallback(async () => {
+    const client = supabase;
+
+    if (!client || !profile || !isAdmin) {
+      setAdminError('Недостаточно прав для просмотра участников.');
+      return;
+    }
+
+    setAdminMembersLoading(true);
+    setAdminError('');
+
+    try {
+      const { data: authData, error: authError } =
+        await client.auth.getUser();
+
+      if (authError || !authData.user) {
+        throw new Error('Не удалось подтвердить администратора.');
+      }
+
+      if (authData.user.id !== profile.id) {
+        throw new Error('Несовпадение пользователя.');
+      }
+
+      const { data, error } = await client
+        .from('profiles')
+        .select(
+          'id, username, first_name, last_name, avatar_url, role, status, display_name, bio'
+        );
+
+      if (error) {
+        throw new Error(error.message);
+      }
+
+      const members = (data ?? []) as AdminMember[];
+
+      members.sort((a, b) =>
+        memberDisplayName(a).localeCompare(
+          memberDisplayName(b),
+          'ru'
+        )
+      );
+
+      setAdminMembers(members);
+
+    } catch (error) {
+      const message = error instanceof Error
+        ? error.message
+        : String(error);
+
+      setAdminError(message);
+      console.error('ОШИБКА ЗАГРУЗКИ УЧАСТНИКОВ:', error);
+
+    } finally {
+      setAdminMembersLoading(false);
+    }
+  }, [profile, isAdmin]);
+
+  // Загружаем участников, когда открыта панель администратора
+  useEffect(() => {
+    if (tab === 'Админ' && isAdmin) {
+      void refreshAdminMembers();
+    }
+  }, [tab, isAdmin, refreshAdminMembers]);
+
   // Начало редактирования профиля
   const startEditing = () => {
     if (!profile) return;
@@ -440,7 +548,7 @@ export default function App() {
         })
         .eq('id', profile.id)
         .select(
-          'id, username, first_name, last_name, avatar_url, role, display_name, bio'
+          'id, username, first_name, last_name, avatar_url, role, status, display_name, bio'
         )
         .single();
 
@@ -548,7 +656,7 @@ export default function App() {
         })
         .eq('id', profile.id)
         .select(
-          'id, username, first_name, last_name, avatar_url, role, display_name, bio'
+          'id, username, first_name, last_name, avatar_url, role, status, display_name, bio'
         )
         .single();
 
@@ -756,7 +864,10 @@ export default function App() {
           .remove([uploadedPath]);
 
         if (cleanupError) {
-          console.error('ОШИБКА УДАЛЕНИЯ ВРЕМЕННОГО ФАЙЛА:', cleanupError);
+          console.error(
+            'ОШИБКА УДАЛЕНИЯ ВРЕМЕННОГО ФАЙЛА:',
+            cleanupError
+          );
         }
       }
 
@@ -838,7 +949,9 @@ export default function App() {
       setLikeError(`Не удалось сохранить лайк: ${message}`);
       console.error('ОШИБКА ЛАЙКА:', error);
     } finally {
-      setLikingPosts(current => current.filter(postId => postId !== id));
+      setLikingPosts(current =>
+        current.filter(postId => postId !== id)
+      );
     }
   };
 
@@ -990,7 +1103,6 @@ export default function App() {
         throw new Error('Несовпадение пользователя.');
       }
 
-      // Обновляем только запись текущего пользователя
       const { data, error } = await client
         .from('posts')
         .update({
@@ -1031,7 +1143,10 @@ export default function App() {
         ? error.message
         : String(error);
 
-      setPostActionError(`Не удалось сохранить публикацию: ${message}`);
+      setPostActionError(
+        `Не удалось сохранить публикацию: ${message}`
+      );
+
       console.error('ОШИБКА РЕДАКТИРОВАНИЯ ПУБЛИКАЦИИ:', error);
 
     } finally {
@@ -1056,9 +1171,7 @@ export default function App() {
         markerIndex + marker.length
       );
 
-      const path = decodeURIComponent(encodedPath);
-
-      return path || null;
+      return decodeURIComponent(encodedPath) || null;
     } catch {
       return null;
     }
@@ -1095,9 +1208,6 @@ export default function App() {
         throw new Error('Несовпадение пользователя.');
       }
 
-      // Удаляем запись только текущего пользователя.
-      // Связанные лайки, комментарии и сохранения удаляются
-      // автоматически благодаря ON DELETE CASCADE.
       const { data, error } = await client
         .from('posts')
         .delete()
@@ -1116,12 +1226,10 @@ export default function App() {
         );
       }
 
-      // Убираем публикацию из интерфейса
       setPosts(current =>
         current.filter(item => item.id !== postId)
       );
 
-      // Удаляем комментарии из локального состояния
       setCommentsByPost(current => {
         const updated = { ...current };
         delete updated[postId];
@@ -1138,14 +1246,8 @@ export default function App() {
         setOpenCommentsPost(null);
       }
 
-      if (editingPostId === postId) {
-        setEditingPostId(null);
-        setEditingPostText('');
-      }
-
       setConfirmDeletePostId(null);
 
-      // Пытаемся удалить фотографию из Storage
       const imagePath = getPostImagePath(post.image);
 
       if (imagePath && imagePath.startsWith(`${profile.id}/`)) {
@@ -1163,7 +1265,9 @@ export default function App() {
             'Публикация удалена, но фотографию не удалось удалить из хранилища.'
           );
         } else {
-          setPostActionSuccess('Публикация и фотография успешно удалены!');
+          setPostActionSuccess(
+            'Публикация и фотография успешно удалены!'
+          );
         }
       } else {
         setPostActionSuccess('Публикация успешно удалена!');
@@ -1174,7 +1278,10 @@ export default function App() {
         ? error.message
         : String(error);
 
-      setPostActionError(`Не удалось удалить публикацию: ${message}`);
+      setPostActionError(
+        `Не удалось удалить публикацию: ${message}`
+      );
+
       console.error('ОШИБКА УДАЛЕНИЯ ПУБЛИКАЦИИ:', error);
 
     } finally {
@@ -1302,7 +1409,7 @@ export default function App() {
     }
   };
 
-  // Дата комментария
+  // Форматирование даты комментария
   const formatCommentDate = (date: string) => {
     const parsedDate = new Date(date);
 
@@ -1318,6 +1425,220 @@ export default function App() {
     }).format(parsedDate);
   };
 
+  // Блокировка или разблокировка участника
+  const changeMemberStatus = async (
+    userId: string,
+    action: 'block' | 'unblock'
+  ) => {
+    const client = supabase;
+
+    if (!client || !profile || !isAdmin) {
+      setAdminError('Недостаточно прав для управления участниками.');
+      return;
+    }
+
+    if (userId === profile.id) {
+      setAdminError('Нельзя изменить собственный статус.');
+      return;
+    }
+
+    const member = adminMembers.find(item => item.id === userId);
+
+    if (!member) {
+      setAdminError('Участник не найден.');
+      return;
+    }
+
+    if (member.role === 'SUPER_ADMIN') {
+      setAdminError('Нельзя изменить статус главного администратора.');
+      return;
+    }
+
+    setMemberActionId(userId);
+    setAdminError('');
+    setAdminMessage('');
+    setMemberAction(null);
+
+    try {
+      const { data: authData, error: authError } =
+        await client.auth.getUser();
+
+      if (authError || !authData.user) {
+        throw new Error('Не удалось подтвердить администратора.');
+      }
+
+      if (authData.user.id !== profile.id) {
+        throw new Error('Несовпадение пользователя.');
+      }
+
+      // Вызываем защищённую серверную функцию
+      if (action === 'block') {
+        const { error } = await client.rpc('admin_block_user', {
+          target_user_id: userId
+        });
+
+        if (error) {
+          throw new Error(error.message);
+        }
+      } else {
+        const { error } = await client.rpc('admin_unblock_user', {
+          target_user_id: userId
+        });
+
+        if (error) {
+          throw new Error(error.message);
+        }
+      }
+
+      const newStatus = action === 'block' ? 'blocked' : 'active';
+
+      setAdminMembers(current =>
+        current.map(item =>
+          item.id === userId
+            ? {
+                ...item,
+                status: newStatus
+              }
+            : item
+        )
+      );
+
+      setAdminMessage(
+        action === 'block'
+          ? `Участник ${memberDisplayName(member)} заблокирован.`
+          : `Участник ${memberDisplayName(member)} разблокирован.`
+      );
+
+    } catch (error) {
+      const message = error instanceof Error
+        ? error.message
+        : String(error);
+
+      setAdminError(
+        `Не удалось изменить статус участника: ${message}`
+      );
+
+      console.error('ОШИБКА УПРАВЛЕНИЯ УЧАСТНИКОМ:', error);
+
+    } finally {
+      setMemberActionId(null);
+    }
+  };
+
+  // Удаление публикации администратором
+  const adminDeletePost = async (postId: string) => {
+    const client = supabase;
+    const post = posts.find(item => item.id === postId);
+
+    if (!client || !profile || !isAdmin || !post) {
+      setAdminError('Нет прав или публикация не найдена.');
+      return;
+    }
+
+    setAdminDeletingPostId(postId);
+    setAdminError('');
+    setAdminMessage('');
+
+    try {
+      const { data: authData, error: authError } =
+        await client.auth.getUser();
+
+      if (authError || !authData.user) {
+        throw new Error('Не удалось подтвердить администратора.');
+      }
+
+      if (authData.user.id !== profile.id) {
+        throw new Error('Несовпадение пользователя.');
+      }
+
+      // RLS-политика проверяет право администратора на сервере
+      const { data, error } = await client
+        .from('posts')
+        .delete()
+        .eq('id', postId)
+        .select('id')
+        .maybeSingle();
+
+      if (error) {
+        throw new Error(error.message);
+      }
+
+      if (!data) {
+        throw new Error(
+          'Публикация не найдена или сервер не разрешил её удаление.'
+        );
+      }
+
+      setPosts(current =>
+        current.filter(item => item.id !== postId)
+      );
+
+      setCommentsByPost(current => {
+        const updated = { ...current };
+        delete updated[postId];
+        return updated;
+      });
+
+      setCommentDrafts(current => {
+        const updated = { ...current };
+        delete updated[postId];
+        return updated;
+      });
+
+      if (openCommentsPost === postId) {
+        setOpenCommentsPost(null);
+      }
+
+      setConfirmAdminPostId(null);
+
+      // Удаляем фотографию публикации из Storage
+      const imagePath = getPostImagePath(post.image);
+
+      if (imagePath) {
+        const { error: imageError } = await client.storage
+          .from('post-images')
+          .remove([imagePath]);
+
+        if (imageError) {
+          console.error('НЕ УДАЛОСЬ УДАЛИТЬ ФОТО:', imageError);
+
+          setAdminMessage(
+            'Публикация удалена, но фотографию не удалось удалить из хранилища.'
+          );
+        } else {
+          setAdminMessage('Публикация и фотография удалены.');
+        }
+      } else {
+        setAdminMessage('Публикация успешно удалена.');
+      }
+
+    } catch (error) {
+      const message = error instanceof Error
+        ? error.message
+        : String(error);
+
+      setAdminError(`Ошибка модерации: ${message}`);
+      console.error('ОШИБКА МОДЕРАЦИИ:', error);
+
+    } finally {
+      setAdminDeletingPostId(null);
+    }
+  };
+
+  // Список отфильтрованных участников
+  const filteredAdminMembers = adminMembers.filter(member => {
+    const searchText = (
+      memberDisplayName(member) +
+      ' ' +
+      (member.username ?? '') +
+      ' ' +
+      member.role
+    ).toLowerCase();
+
+    return searchText.includes(memberSearch.toLowerCase());
+  });
+
+  // Фильтрация публикаций
   const shown = posts.filter(
     p =>
       (cat === 'Все' || p.category === cat) &&
@@ -1329,8 +1650,7 @@ export default function App() {
 
   const savedPosts = posts.filter(post => post.bookmarked);
 
-  // Кнопки управления своими публикациями.
-  // Они не отображаются под чужими публикациями.
+  // Кнопки управления своими публикациями
   const renderPostOwnerActions = (post: Post) => {
     if (!profile || post.userId !== profile.id) {
       return null;
@@ -1458,6 +1778,251 @@ export default function App() {
     );
   };
 
+  // Комментарии одной публикации
+  const renderComments = (post: Post) => {
+    if (openCommentsPost !== post.id) return null;
+
+    return (
+      <section
+        className="comments-panel"
+        style={{
+          marginTop: 14,
+          padding: 14,
+          borderRadius: 12,
+          background: 'rgba(0, 0, 0, 0.035)'
+        }}
+      >
+        <h3 style={{ margin: '0 0 12px' }}>
+          Комментарии ({post.comments})
+        </h3>
+
+        {(commentsByPost[post.id] ?? []).length === 0 ? (
+          <p className="hint">
+            Пока нет комментариев. Будь первым!
+          </p>
+        ) : (
+          <div style={{
+            display: 'grid',
+            gap: 12,
+            marginBottom: 14
+          }}>
+            {(commentsByPost[post.id] ?? []).map(comment => (
+              <div
+                key={comment.id}
+                style={{
+                  display: 'flex',
+                  gap: 9,
+                  alignItems: 'flex-start'
+                }}
+              >
+                {comment.authorAvatar ? (
+                  <img
+                    src={comment.authorAvatar}
+                    alt=""
+                    style={{
+                      width: 32,
+                      height: 32,
+                      borderRadius: '50%',
+                      objectFit: 'cover',
+                      flexShrink: 0
+                    }}
+                  />
+                ) : (
+                  <span
+                    className="avatar"
+                    style={{
+                      width: 32,
+                      height: 32,
+                      minWidth: 32,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center'
+                    }}
+                  >
+                    {comment.author[0] || 'У'}
+                  </span>
+                )}
+
+                <div style={{
+                  minWidth: 0,
+                  flex: 1
+                }}>
+                  <div style={{
+                    display: 'flex',
+                    gap: 8,
+                    flexWrap: 'wrap',
+                    alignItems: 'baseline'
+                  }}>
+                    <strong>{comment.author}</strong>
+                    <small className="hint">
+                      {formatCommentDate(comment.createdAt)}
+                    </small>
+                  </div>
+
+                  <p style={{
+                    margin: '4px 0 0',
+                    whiteSpace: 'pre-wrap',
+                    overflowWrap: 'anywhere'
+                  }}>
+                    {comment.content}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <label style={{ display: 'block' }}>
+          <textarea
+            rows={3}
+            maxLength={2000}
+            value={commentDrafts[post.id] ?? ''}
+            onChange={e => {
+              setCommentDrafts(current => ({
+                ...current,
+                [post.id]: e.target.value
+              }));
+
+              if (commentError) {
+                setCommentError('');
+              }
+            }}
+            placeholder="Напиши комментарий..."
+            disabled={sendingComments.includes(post.id)}
+          />
+        </label>
+
+        <div style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 10,
+          marginTop: 8
+        }}>
+          <small className="hint">
+            {(commentDrafts[post.id] ?? '').length}/2000
+          </small>
+
+          <button
+            className="primary"
+            onClick={() => void addComment(post.id)}
+            disabled={
+              sendingComments.includes(post.id) ||
+              !(commentDrafts[post.id] ?? '').trim()
+            }
+          >
+            <Send size={15} />
+            {sendingComments.includes(post.id)
+              ? 'Отправляем...'
+              : 'Отправить'}
+          </button>
+        </div>
+
+        {commentError && (
+          <p style={{
+            color: '#b42318',
+            overflowWrap: 'anywhere',
+            marginBottom: 0
+          }}>
+            {commentError}
+          </p>
+        )}
+      </section>
+    );
+  };
+
+  // Карточка публикации
+  const renderPostCard = (p: Post) => (
+    <article className="post" key={p.id}>
+      <div className="posttop">
+        <span className="avatar">
+          {p.authorAvatar ? (
+            <img
+              src={p.authorAvatar}
+              alt="Аватар автора"
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: '50%',
+                objectFit: 'cover'
+              }}
+            />
+          ) : (
+            p.author[0] || 'У'
+          )}
+        </span>
+
+        <div>
+          <b>{p.author}</b>
+          <small>Литературный дневник</small>
+        </div>
+
+        <MoreHorizontal className="more" />
+      </div>
+
+      {p.image && (
+        <img
+          className="postimage"
+          src={p.image}
+          alt="Фотография публикации"
+          loading="lazy"
+        />
+      )}
+
+      <div className="copy">{p.text}</div>
+
+      <div className="meta">
+        <span>{p.category}</span>
+        <span>Публикация</span>
+      </div>
+
+      <div className="actions">
+        <button
+          className={p.liked ? 'liked' : ''}
+          onClick={() => void like(p.id)}
+          disabled={likingPosts.includes(p.id)}
+          aria-label={p.liked ? 'Убрать лайк' : 'Поставить лайк'}
+        >
+          <Heart size={17} />{p.likes}
+        </button>
+
+        <button
+          className={openCommentsPost === p.id ? 'liked' : ''}
+          onClick={() => {
+            setOpenCommentsPost(current =>
+              current === p.id ? null : p.id
+            );
+            setCommentError('');
+          }}
+          aria-expanded={openCommentsPost === p.id}
+          aria-label="Открыть комментарии"
+        >
+          <MessageCircle size={17} />{p.comments}
+        </button>
+
+        <button
+          className={p.bookmarked ? 'save saved' : 'save'}
+          onClick={() => void toggleBookmark(p.id)}
+          disabled={bookmarkingPosts.includes(p.id)}
+          aria-pressed={Boolean(p.bookmarked)}
+        >
+          <Bookmark
+            size={17}
+            fill={p.bookmarked ? 'currentColor' : 'none'}
+          />
+          {bookmarkingPosts.includes(p.id)
+            ? 'Сохраняем...'
+            : p.bookmarked
+              ? 'Сохранено'
+              : 'Сохранить'}
+        </button>
+      </div>
+
+      {renderPostOwnerActions(p)}
+      {renderComments(p)}
+    </article>
+  );
+
   return (
     <div className="shell">
       <header>
@@ -1468,7 +2033,10 @@ export default function App() {
             <small>пространство слов и смыслов</small>
           </div>
         </div>
-        <button className="bare"><Bell /></button>
+
+        <button className="bare">
+          <Bell />
+        </button>
       </header>
 
       <main>
@@ -1600,6 +2168,7 @@ export default function App() {
                 <BookOpen />
                 <b>Пока нет публикаций</b>
                 <p>Стань первым, кто поделится своей мыслью!</p>
+
                 <button
                   className="primary"
                   onClick={() => setTab('Создать')}
@@ -1610,244 +2179,7 @@ export default function App() {
             )}
 
             <div className="feed">
-              {shown.map(p => (
-                <article className="post" key={p.id}>
-                  <div className="posttop">
-                    <span className="avatar">
-                      {p.authorAvatar ? (
-                        <img
-                          src={p.authorAvatar}
-                          alt="Аватар автора"
-                          style={{
-                            width: 36,
-                            height: 36,
-                            borderRadius: '50%',
-                            objectFit: 'cover'
-                          }}
-                        />
-                      ) : (
-                        p.author[0] || 'У'
-                      )}
-                    </span>
-
-                    <div>
-                      <b>{p.author}</b>
-                      <small>Литературный дневник</small>
-                    </div>
-
-                    <MoreHorizontal className="more" />
-                  </div>
-
-                  {p.image && (
-                    <img
-                      className="postimage"
-                      src={p.image}
-                      alt="Фотография публикации"
-                      loading="lazy"
-                    />
-                  )}
-
-                  <div className="copy">{p.text}</div>
-
-                  <div className="meta">
-                    <span>{p.category}</span>
-                    <span>Публикация</span>
-                  </div>
-
-                  <div className="actions">
-                    <button
-                      className={p.liked ? 'liked' : ''}
-                      onClick={() => void like(p.id)}
-                      disabled={likingPosts.includes(p.id)}
-                      aria-label={p.liked ? 'Убрать лайк' : 'Поставить лайк'}
-                    >
-                      <Heart size={17} />{p.likes}
-                    </button>
-
-                    <button
-                      className={openCommentsPost === p.id ? 'liked' : ''}
-                      onClick={() => {
-                        setOpenCommentsPost(current =>
-                          current === p.id ? null : p.id
-                        );
-                        setCommentError('');
-                      }}
-                      aria-expanded={openCommentsPost === p.id}
-                      aria-label="Открыть комментарии"
-                    >
-                      <MessageCircle size={17} />{p.comments}
-                    </button>
-
-                    <button
-                      className={p.bookmarked ? 'save saved' : 'save'}
-                      onClick={() => void toggleBookmark(p.id)}
-                      disabled={bookmarkingPosts.includes(p.id)}
-                      aria-pressed={Boolean(p.bookmarked)}
-                    >
-                      <Bookmark
-                        size={17}
-                        fill={p.bookmarked ? 'currentColor' : 'none'}
-                      />
-                      {bookmarkingPosts.includes(p.id)
-                        ? 'Сохраняем...'
-                        : p.bookmarked
-                          ? 'Сохранено'
-                          : 'Сохранить'}
-                    </button>
-                  </div>
-
-                  {renderPostOwnerActions(p)}
-
-                  {/* Комментарии */}
-                  {openCommentsPost === p.id && (
-                    <section
-                      className="comments-panel"
-                      style={{
-                        marginTop: 14,
-                        padding: 14,
-                        borderRadius: 12,
-                        background: 'rgba(0, 0, 0, 0.035)'
-                      }}
-                    >
-                      <h3 style={{ margin: '0 0 12px' }}>
-                        Комментарии ({p.comments})
-                      </h3>
-
-                      {(commentsByPost[p.id] ?? []).length === 0 ? (
-                        <p className="hint">
-                          Пока нет комментариев. Будь первым!
-                        </p>
-                      ) : (
-                        <div style={{
-                          display: 'grid',
-                          gap: 12,
-                          marginBottom: 14
-                        }}>
-                          {(commentsByPost[p.id] ?? []).map(comment => (
-                            <div
-                              key={comment.id}
-                              style={{
-                                display: 'flex',
-                                gap: 9,
-                                alignItems: 'flex-start'
-                              }}
-                            >
-                              {comment.authorAvatar ? (
-                                <img
-                                  src={comment.authorAvatar}
-                                  alt=""
-                                  style={{
-                                    width: 32,
-                                    height: 32,
-                                    borderRadius: '50%',
-                                    objectFit: 'cover',
-                                    flexShrink: 0
-                                  }}
-                                />
-                              ) : (
-                                <span
-                                  className="avatar"
-                                  style={{
-                                    width: 32,
-                                    height: 32,
-                                    minWidth: 32,
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center'
-                                  }}
-                                >
-                                  {comment.author[0] || 'У'}
-                                </span>
-                              )}
-
-                              <div style={{
-                                minWidth: 0,
-                                flex: 1
-                              }}>
-                                <div style={{
-                                  display: 'flex',
-                                  gap: 8,
-                                  flexWrap: 'wrap',
-                                  alignItems: 'baseline'
-                                }}>
-                                  <strong>{comment.author}</strong>
-                                  <small className="hint">
-                                    {formatCommentDate(comment.createdAt)}
-                                  </small>
-                                </div>
-
-                                <p style={{
-                                  margin: '4px 0 0',
-                                  whiteSpace: 'pre-wrap',
-                                  overflowWrap: 'anywhere'
-                                }}>
-                                  {comment.content}
-                                </p>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-
-                      <label style={{ display: 'block' }}>
-                        <textarea
-                          rows={3}
-                          maxLength={2000}
-                          value={commentDrafts[p.id] ?? ''}
-                          onChange={e => {
-                            setCommentDrafts(current => ({
-                              ...current,
-                              [p.id]: e.target.value
-                            }));
-
-                            if (commentError) {
-                              setCommentError('');
-                            }
-                          }}
-                          placeholder="Напиши комментарий..."
-                          disabled={sendingComments.includes(p.id)}
-                        />
-                      </label>
-
-                      <div style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        gap: 10,
-                        marginTop: 8
-                      }}>
-                        <small className="hint">
-                          {(commentDrafts[p.id] ?? '').length}/2000
-                        </small>
-
-                        <button
-                          className="primary"
-                          onClick={() => void addComment(p.id)}
-                          disabled={
-                            sendingComments.includes(p.id) ||
-                            !(commentDrafts[p.id] ?? '').trim()
-                          }
-                        >
-                          <Send size={15} />
-                          {sendingComments.includes(p.id)
-                            ? 'Отправляем...'
-                            : 'Отправить'}
-                        </button>
-                      </div>
-
-                      {commentError && (
-                        <p style={{
-                          color: '#b42318',
-                          overflowWrap: 'anywhere',
-                          marginBottom: 0
-                        }}>
-                          {commentError}
-                        </p>
-                      )}
-                    </section>
-                  )}
-                </article>
-              ))}
+              {shown.map(renderPostCard)}
             </div>
           </>
         )}
@@ -1876,6 +2208,7 @@ export default function App() {
                 value={draft}
                 onChange={e => setDraft(e.target.value)}
                 placeholder="Напиши стихотворение, мысль или цитату..."
+                maxLength={5000}
               />
             </label>
 
@@ -1982,86 +2315,12 @@ export default function App() {
             )}
 
             <div className="feed">
-              {savedPosts.map(p => (
-                <article className="post" key={p.id}>
-                  <div className="posttop">
-                    <span className="avatar">
-                      {p.authorAvatar ? (
-                        <img
-                          src={p.authorAvatar}
-                          alt="Аватар автора"
-                          style={{
-                            width: 36,
-                            height: 36,
-                            borderRadius: '50%',
-                            objectFit: 'cover'
-                          }}
-                        />
-                      ) : (
-                        p.author[0] || 'У'
-                      )}
-                    </span>
-
-                    <div>
-                      <b>{p.author}</b>
-                      <small>Литературный дневник</small>
-                    </div>
-                  </div>
-
-                  {p.image && (
-                    <img
-                      className="postimage"
-                      src={p.image}
-                      alt="Фотография публикации"
-                      loading="lazy"
-                    />
-                  )}
-
-                  <div className="copy">{p.text}</div>
-
-                  <div className="meta">
-                    <span>{p.category}</span>
-                    <span>Публикация</span>
-                  </div>
-
-                  <div className="actions">
-                    <button
-                      className={p.liked ? 'liked' : ''}
-                      onClick={() => void like(p.id)}
-                      disabled={likingPosts.includes(p.id)}
-                    >
-                      <Heart size={17} />{p.likes}
-                    </button>
-
-                    <button
-                      onClick={() => {
-                        setTab('Лента');
-                        setOpenCommentsPost(p.id);
-                      }}
-                    >
-                      <MessageCircle size={17} />{p.comments}
-                    </button>
-
-                    <button
-                      className="save saved"
-                      onClick={() => void toggleBookmark(p.id)}
-                      disabled={bookmarkingPosts.includes(p.id)}
-                      aria-pressed={true}
-                    >
-                      <Bookmark size={17} fill="currentColor" />
-                      {bookmarkingPosts.includes(p.id)
-                        ? 'Удаляем...'
-                        : 'Убрать из избранного'}
-                    </button>
-                  </div>
-
-                  {renderPostOwnerActions(p)}
-                </article>
-              ))}
+              {savedPosts.map(renderPostCard)}
             </div>
           </section>
         )}
 
+        {/* Профиль */}
         {tab === 'Профиль' && (
           <section className="panel center">
             <small>ТВОЁ ПРОСТРАНСТВО</small>
@@ -2249,18 +2508,454 @@ export default function App() {
           </section>
         )}
 
+        {/* Панель администратора */}
         {tab === 'Админ' && (
           <section className="panel">
-            <small>УПРАВЛЕНИЕ СООБЩЕСТВОМ</small>
-            <h2><ShieldCheck /> Панель администратора</h2>
-            <div className="warning">
-              <b>Демонстрационный экран</b>
-              <p>
-                SUPER_ADMIN ещё не активирован. Реальные права
-                назначаются сервером после проверки Telegram initData
-                и Telegram ID.
-              </p>
-            </div>
+            {!isAdmin ? (
+              <>
+                <h2>Доступ запрещён</h2>
+                <p className="hint">
+                  Эта страница доступна только администраторам сообщества.
+                </p>
+
+                <button
+                  className="outline"
+                  onClick={() => setTab('Лента')}
+                >
+                  Вернуться в ленту
+                </button>
+              </>
+            ) : (
+              <>
+                <small>УПРАВЛЕНИЕ СООБЩЕСТВОМ</small>
+
+                <h2>
+                  <ShieldCheck size={24} />
+                  Панель администратора
+                </h2>
+
+                <p className="hint">
+                  Твоя роль: <strong>{profile?.role}</strong>
+                </p>
+
+                <div style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                  gap: 10,
+                  margin: '18px 0'
+                }}>
+                  <div style={{
+                    padding: 14,
+                    borderRadius: 12,
+                    background: 'rgba(0,0,0,0.04)'
+                  }}>
+                    <Users size={20} />
+                    <p style={{ margin: '8px 0 0' }}>
+                      Участников
+                    </p>
+                    <strong style={{ fontSize: 22 }}>
+                      {adminMembers.length}
+                    </strong>
+                  </div>
+
+                  <div style={{
+                    padding: 14,
+                    borderRadius: 12,
+                    background: 'rgba(0,0,0,0.04)'
+                  }}>
+                    <BookOpen size={20} />
+                    <p style={{ margin: '8px 0 0' }}>
+                      Публикаций
+                    </p>
+                    <strong style={{ fontSize: 22 }}>
+                      {posts.length}
+                    </strong>
+                  </div>
+                </div>
+
+                {adminMessage && (
+                  <p style={{
+                    color: 'green',
+                    overflowWrap: 'anywhere'
+                  }}>
+                    {adminMessage}
+                  </p>
+                )}
+
+                {adminError && (
+                  <p style={{
+                    color: '#b42318',
+                    overflowWrap: 'anywhere'
+                  }}>
+                    {adminError}
+                  </p>
+                )}
+
+                {/* Управление участниками */}
+                <div style={{ marginTop: 24 }}>
+                  <div className="heading">
+                    <div>
+                      <small>ПОЛЬЗОВАТЕЛИ СООБЩЕСТВА</small>
+                      <h2>Участники</h2>
+                    </div>
+
+                    <button
+                      className="outline"
+                      onClick={() => void refreshAdminMembers()}
+                      disabled={adminMembersLoading}
+                    >
+                      <RefreshCw size={15} />
+                      {adminMembersLoading ? 'Загружаем...' : 'Обновить'}
+                    </button>
+                  </div>
+
+                  <input
+                    value={memberSearch}
+                    onChange={e => setMemberSearch(e.target.value)}
+                    placeholder="Поиск участника..."
+                    style={{
+                      width: '100%',
+                      marginBottom: 14
+                    }}
+                  />
+
+                  {adminMembersLoading && (
+                    <p className="hint">Загружаем участников...</p>
+                  )}
+
+                  {!adminMembersLoading && filteredAdminMembers.length === 0 && (
+                    <div className="empty">
+                      <Users />
+                      <b>Участники не найдены</b>
+                    </div>
+                  )}
+
+                  <div style={{
+                    display: 'grid',
+                    gap: 12
+                  }}>
+                    {filteredAdminMembers.map(member => {
+                      const blocked = isBlockedStatus(member.status);
+
+                      const isProtected =
+                        member.id === profile?.id ||
+                        member.role === 'SUPER_ADMIN';
+
+                      const isBusy = memberActionId === member.id;
+
+                      const pendingAction =
+                        memberAction?.userId === member.id
+                          ? memberAction.action
+                          : null;
+
+                      return (
+                        <div
+                          key={member.id}
+                          style={{
+                            padding: 12,
+                            border: '1px solid rgba(0,0,0,0.10)',
+                            borderRadius: 12
+                          }}
+                        >
+                          <div style={{
+                            display: 'flex',
+                            gap: 10,
+                            alignItems: 'center'
+                          }}>
+                            {member.avatar_url ? (
+                              <img
+                                src={member.avatar_url}
+                                alt=""
+                                style={{
+                                  width: 42,
+                                  height: 42,
+                                  borderRadius: '50%',
+                                  objectFit: 'cover',
+                                  flexShrink: 0
+                                }}
+                              />
+                            ) : (
+                              <div
+                                className="avatar"
+                                style={{
+                                  width: 42,
+                                  height: 42,
+                                  minWidth: 42,
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center'
+                                }}
+                              >
+                                {memberDisplayName(member)[0] || 'У'}
+                              </div>
+                            )}
+
+                            <div style={{
+                              minWidth: 0,
+                              flex: 1
+                            }}>
+                              <strong style={{
+                                display: 'block',
+                                overflowWrap: 'anywhere'
+                              }}>
+                                {memberDisplayName(member)}
+                              </strong>
+
+                              <small className="hint">
+                                {member.username
+                                  ? `@${member.username}`
+                                  : 'Без username'}
+                              </small>
+                            </div>
+                          </div>
+
+                          <div style={{
+                            display: 'flex',
+                            gap: 8,
+                            flexWrap: 'wrap',
+                            marginTop: 10
+                          }}>
+                            <span className="chip">
+                              {member.role}
+                            </span>
+
+                            <span className="chip">
+                              {blocked ? 'Заблокирован' : 'Активен'}
+                            </span>
+                          </div>
+
+                          {isProtected ? (
+                            <p className="hint" style={{ marginBottom: 0 }}>
+                              {member.role === 'SUPER_ADMIN'
+                                ? 'Главный администратор защищён.'
+                                : 'Это твой аккаунт.'}
+                            </p>
+                          ) : (
+                            <>
+                              {pendingAction && (
+                                <div style={{
+                                  marginTop: 12,
+                                  padding: 10,
+                                  borderRadius: 8,
+                                  background: 'rgba(0,0,0,0.04)'
+                                }}>
+                                  <strong>
+                                    {pendingAction === 'block'
+                                      ? 'Заблокировать этого участника?'
+                                      : 'Разблокировать этого участника?'}
+                                  </strong>
+
+                                  <div style={{
+                                    display: 'flex',
+                                    gap: 8,
+                                    marginTop: 10,
+                                    flexWrap: 'wrap'
+                                  }}>
+                                    <button
+                                      className="primary"
+                                      disabled={isBusy}
+                                      onClick={() =>
+                                        void changeMemberStatus(
+                                          member.id,
+                                          pendingAction
+                                        )
+                                      }
+                                    >
+                                      {isBusy
+                                        ? 'Выполняем...'
+                                        : 'Подтвердить'}
+                                    </button>
+
+                                    <button
+                                      className="outline"
+                                      disabled={isBusy}
+                                      onClick={() => setMemberAction(null)}
+                                    >
+                                      Отмена
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+
+                              {!pendingAction && (
+                                <button
+                                  className="outline"
+                                  style={{ marginTop: 12 }}
+                                  disabled={isBusy}
+                                  onClick={() => {
+                                    setAdminError('');
+                                    setMemberAction({
+                                      userId: member.id,
+                                      action: blocked ? 'unblock' : 'block'
+                                    });
+                                  }}
+                                >
+                                  {blocked ? (
+                                    <>
+                                      <CheckCircle size={15} />
+                                      Разблокировать
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Ban size={15} />
+                                      Заблокировать
+                                    </>
+                                  )}
+                                </button>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Модерация публикаций */}
+                <div style={{ marginTop: 30 }}>
+                  <div className="heading">
+                    <div>
+                      <small>КОНТРОЛЬ КОНТЕНТА</small>
+                      <h2>Модерация публикаций</h2>
+                    </div>
+                  </div>
+
+                  {posts.length === 0 ? (
+                    <div className="empty">
+                      <BookOpen />
+                      <b>Публикаций пока нет</b>
+                    </div>
+                  ) : (
+                    <div style={{
+                      display: 'grid',
+                      gap: 12
+                    }}>
+                      {posts.map(post => (
+                        <div
+                          key={post.id}
+                          style={{
+                            border: '1px solid rgba(0,0,0,0.10)',
+                            padding: 12,
+                            borderRadius: 12
+                          }}
+                        >
+                          <div style={{
+                            display: 'flex',
+                            gap: 9,
+                            alignItems: 'center'
+                          }}>
+                            {post.authorAvatar ? (
+                              <img
+                                src={post.authorAvatar}
+                                alt=""
+                                style={{
+                                  width: 34,
+                                  height: 34,
+                                  borderRadius: '50%',
+                                  objectFit: 'cover'
+                                }}
+                              />
+                            ) : (
+                              <span className="avatar">
+                                {post.author[0] || 'У'}
+                              </span>
+                            )}
+
+                            <div style={{ minWidth: 0 }}>
+                              <strong>{post.author}</strong>
+                              <small style={{ display: 'block' }}>
+                                {post.category}
+                              </small>
+                            </div>
+                          </div>
+
+                          {post.image && (
+                            <img
+                              src={post.image}
+                              alt="Фотография публикации"
+                              style={{
+                                width: '100%',
+                                maxHeight: 220,
+                                objectFit: 'cover',
+                                borderRadius: 10,
+                                marginTop: 10
+                              }}
+                            />
+                          )}
+
+                          <p style={{
+                            whiteSpace: 'pre-wrap',
+                            overflowWrap: 'anywhere'
+                          }}>
+                            {post.text.length > 350
+                              ? `${post.text.slice(0, 350)}...`
+                              : post.text}
+                          </p>
+
+                          <small className="hint">
+                            Лайков: {post.likes} · Комментариев: {post.comments}
+                          </small>
+
+                          {confirmAdminPostId === post.id ? (
+                            <div style={{
+                              marginTop: 12,
+                              padding: 10,
+                              borderRadius: 8,
+                              background: 'rgba(180,35,24,0.07)'
+                            }}>
+                              <strong>Удалить эту публикацию?</strong>
+
+                              <p className="hint">
+                                Публикация, её лайки, комментарии и сохранения будут удалены.
+                              </p>
+
+                              <div style={{
+                                display: 'flex',
+                                gap: 8,
+                                flexWrap: 'wrap'
+                              }}>
+                                <button
+                                  className="primary"
+                                  disabled={adminDeletingPostId === post.id}
+                                  onClick={() => void adminDeletePost(post.id)}
+                                >
+                                  <Trash2 size={15} />
+                                  {adminDeletingPostId === post.id
+                                    ? 'Удаляем...'
+                                    : 'Да, удалить'}
+                                </button>
+
+                                <button
+                                  className="outline"
+                                  disabled={adminDeletingPostId === post.id}
+                                  onClick={() => setConfirmAdminPostId(null)}
+                                >
+                                  Отмена
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <button
+                              className="outline"
+                              style={{ marginTop: 10 }}
+                              onClick={() => {
+                                setConfirmAdminPostId(post.id);
+                                setAdminError('');
+                                setAdminMessage('');
+                              }}
+                              disabled={adminDeletingPostId !== null}
+                            >
+                              <Trash2 size={15} />
+                              Удалить публикацию
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
           </section>
         )}
       </main>
@@ -2284,13 +2979,20 @@ export default function App() {
         ))}
       </nav>
 
-      <button
-        className="admin"
-        title="Демо-панель"
-        onClick={() => setTab('Админ')}
-      >
-        <ShieldCheck size={17} />
-      </button>
+      {/* Кнопка администратора видна только администраторам */}
+      {isAdmin && (
+        <button
+          className="admin"
+          title="Панель администратора"
+          onClick={() => {
+            setAdminError('');
+            setAdminMessage('');
+            setTab('Админ');
+          }}
+        >
+          <ShieldCheck size={17} />
+        </button>
+      )}
 
       <footer>ТУСБИХУН АЛЯ ХАЙР · ПРОТОТИП 0.2</footer>
     </div>
