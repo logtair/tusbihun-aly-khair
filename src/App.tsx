@@ -17,6 +17,7 @@ type Post = {
   likes: number;
   comments: number;
   liked?: boolean;
+  bookmarked?: boolean;
   image?: string;
 };
 
@@ -86,6 +87,10 @@ export default function App() {
   const [likeError, setLikeError] = useState('');
   const [likingPosts, setLikingPosts] = useState<string[]>([]);
 
+  // Состояния избранного
+  const [bookmarkError, setBookmarkError] = useState('');
+  const [bookmarkingPosts, setBookmarkingPosts] = useState<string[]>([]);
+
   // Состояния комментариев
   const [commentsByPost, setCommentsByPost] = useState<
     Record<string, PostComment[]>
@@ -119,7 +124,8 @@ export default function App() {
     return () => URL.revokeObjectURL(photo);
   }, [photo]);
 
-  // Авторизация и загрузка профиля, публикаций, лайков и комментариев
+  // Авторизация и загрузка профиля, публикаций,
+  // лайков, комментариев и избранного
   useEffect(() => {
     let cancelled = false;
 
@@ -130,6 +136,7 @@ export default function App() {
       setFeedError('');
       setLikeError('');
       setCommentError('');
+      setBookmarkError('');
 
       try {
         const telegram = window.Telegram?.WebApp;
@@ -302,7 +309,28 @@ export default function App() {
 
         setCommentsByPost(groupedComments);
 
-        // Собираем публикации со счётчиками лайков и комментариев
+        // Загружаем избранное текущего пользователя
+        const { data: bookmarksData, error: bookmarksQueryError } =
+          await client
+            .from('post_bookmarks')
+            .select('post_id')
+            .eq('user_id', userId);
+
+        if (cancelled) return;
+
+        if (bookmarksQueryError) {
+          throw new Error(
+            `Ошибка загрузки избранного: ${bookmarksQueryError.message}`
+          );
+        }
+
+        const bookmarkedPostIds = new Set<string>(
+          (bookmarksData ?? []).map(
+            (item: any) => String(item.post_id)
+          )
+        );
+
+        // Собираем публикации со счётчиками и статусами
         const loadedPosts: Post[] = (postsData ?? []).map(
           (item: any) => ({
             id: String(item.id),
@@ -314,6 +342,7 @@ export default function App() {
             likes: likeCounts.get(String(item.id)) ?? 0,
             comments: groupedComments[String(item.id)]?.length ?? 0,
             liked: likedPostIds.has(String(item.id)),
+            bookmarked: bookmarkedPostIds.has(String(item.id)),
             image: item.image_url ?? undefined
           })
         );
@@ -321,7 +350,7 @@ export default function App() {
         setPosts(loadedPosts);
 
         console.log(
-          'ЛЕНТА, ЛАЙКИ И КОММЕНТАРИИ УСПЕШНО ЗАГРУЖЕНЫ'
+          'ЛЕНТА, ЛАЙКИ, КОММЕНТАРИИ И ИЗБРАННОЕ УСПЕШНО ЗАГРУЖЕНЫ'
         );
 
       } catch (error) {
@@ -699,6 +728,7 @@ export default function App() {
         likes: 0,
         comments: 0,
         liked: false,
+        bookmarked: false,
         image: data.image_url ?? undefined
       };
 
@@ -812,6 +842,92 @@ export default function App() {
       console.error('ОШИБКА ЛАЙКА:', error);
     } finally {
       setLikingPosts(current => current.filter(postId => postId !== id));
+    }
+  };
+
+  // Добавление или удаление публикации из избранного
+  const toggleBookmark = async (id: string) => {
+    const client = supabase;
+
+    if (!client || !profile) {
+      setBookmarkError(
+        'Не удалось определить пользователя. Перезагрузи приложение.'
+      );
+      return;
+    }
+
+    const post = posts.find(item => item.id === id);
+
+    if (!post || bookmarkingPosts.includes(id)) {
+      return;
+    }
+
+    setBookmarkingPosts(current => [...current, id]);
+    setBookmarkError('');
+
+    try {
+      if (post.bookmarked) {
+        // Удаляем сохранение из Supabase
+        const { error } = await client
+          .from('post_bookmarks')
+          .delete()
+          .eq('post_id', id)
+          .eq('user_id', profile.id);
+
+        if (error) {
+          throw new Error(error.message);
+        }
+
+        setPosts(current =>
+          current.map(item =>
+            item.id === id
+              ? {
+                  ...item,
+                  bookmarked: false
+                }
+              : item
+          )
+        );
+
+      } else {
+        // Добавляем сохранение в Supabase
+        const { error } = await client
+          .from('post_bookmarks')
+          .insert({
+            post_id: id,
+            user_id: profile.id
+          });
+
+        if (error) {
+          throw new Error(error.message);
+        }
+
+        setPosts(current =>
+          current.map(item =>
+            item.id === id
+              ? {
+                  ...item,
+                  bookmarked: true
+                }
+              : item
+          )
+        );
+      }
+    } catch (error) {
+      const message = error instanceof Error
+        ? error.message
+        : String(error);
+
+      setBookmarkError(
+        `Не удалось изменить избранное: ${message}`
+      );
+
+      console.error('ОШИБКА ИЗБРАННОГО:', error);
+
+    } finally {
+      setBookmarkingPosts(current =>
+        current.filter(postId => postId !== id)
+      );
     }
   };
 
@@ -963,6 +1079,9 @@ export default function App() {
           .includes(query.toLowerCase()))
   );
 
+  // Публикации, сохранённые текущим пользователем
+  const savedPosts = posts.filter(post => post.bookmarked);
+
   return (
     <div className="shell">
       <header>
@@ -1076,6 +1195,15 @@ export default function App() {
               </p>
             )}
 
+            {bookmarkError && (
+              <p style={{
+                color: '#b42318',
+                overflowWrap: 'anywhere'
+              }}>
+                {bookmarkError}
+              </p>
+            )}
+
             {!feedLoading && !feedError && shown.length === 0 && (
               <div className="empty">
                 <BookOpen />
@@ -1159,8 +1287,21 @@ export default function App() {
                       <MessageCircle size={17} />{p.comments}
                     </button>
 
-                    <button className="save">
-                      <Bookmark size={17} />Сохранить
+                    <button
+                      className={p.bookmarked ? 'save saved' : 'save'}
+                      onClick={() => void toggleBookmark(p.id)}
+                      disabled={bookmarkingPosts.includes(p.id)}
+                      aria-pressed={Boolean(p.bookmarked)}
+                    >
+                      <Bookmark
+                        size={17}
+                        fill={p.bookmarked ? 'currentColor' : 'none'}
+                      />
+                      {bookmarkingPosts.includes(p.id)
+                        ? 'Сохраняем...'
+                        : p.bookmarked
+                          ? 'Сохранено'
+                          : 'Сохранить'}
                     </button>
                   </div>
 
@@ -1405,14 +1546,123 @@ export default function App() {
           </section>
         )}
 
+        {/* Вкладка избранного */}
         {tab === 'Подборки' && (
           <section className="panel">
             <small>СОХРАНЯЙ ВАЖНОЕ</small>
             <h2>Твои подборки</h2>
-            <div className="empty">
-              <Bookmark />
-              <b>Твои коллекции появятся здесь</b>
-              <p>Собирай любимые строки, стихи и мысли.</p>
+
+            <p className="hint">
+              Здесь находятся публикации, которые ты сохранил.
+            </p>
+
+            {feedLoading && (
+              <p className="hint">Загружаем сохранённые публикации...</p>
+            )}
+
+            {bookmarkError && (
+              <p style={{
+                color: '#b42318',
+                overflowWrap: 'anywhere'
+              }}>
+                {bookmarkError}
+              </p>
+            )}
+
+            {!feedLoading && savedPosts.length === 0 && (
+              <div className="empty">
+                <Bookmark />
+                <b>Пока ничего не сохранено</b>
+                <p>
+                  Возвращайся в ленту и нажимай «Сохранить»
+                  под понравившимися публикациями.
+                </p>
+
+                <button
+                  className="primary"
+                  onClick={() => setTab('Лента')}
+                >
+                  <BookOpen size={16} />
+                  Открыть ленту
+                </button>
+              </div>
+            )}
+
+            <div className="feed">
+              {savedPosts.map(p => (
+                <article className="post" key={p.id}>
+                  <div className="posttop">
+                    <span className="avatar">
+                      {p.authorAvatar ? (
+                        <img
+                          src={p.authorAvatar}
+                          alt="Аватар автора"
+                          style={{
+                            width: 36,
+                            height: 36,
+                            borderRadius: '50%',
+                            objectFit: 'cover'
+                          }}
+                        />
+                      ) : (
+                        p.author[0] || 'У'
+                      )}
+                    </span>
+
+                    <div>
+                      <b>{p.author}</b>
+                      <small>Литературный дневник</small>
+                    </div>
+                  </div>
+
+                  {p.image && (
+                    <img
+                      className="postimage"
+                      src={p.image}
+                      alt="Фотография публикации"
+                      loading="lazy"
+                    />
+                  )}
+
+                  <div className="copy">{p.text}</div>
+
+                  <div className="meta">
+                    <span>{p.category}</span>
+                    <span>Публикация</span>
+                  </div>
+
+                  <div className="actions">
+                    <button
+                      className={p.liked ? 'liked' : ''}
+                      onClick={() => void like(p.id)}
+                      disabled={likingPosts.includes(p.id)}
+                    >
+                      <Heart size={17} />{p.likes}
+                    </button>
+
+                    <button
+                      onClick={() => {
+                        setTab('Лента');
+                        setOpenCommentsPost(p.id);
+                      }}
+                    >
+                      <MessageCircle size={17} />{p.comments}
+                    </button>
+
+                    <button
+                      className="save saved"
+                      onClick={() => void toggleBookmark(p.id)}
+                      disabled={bookmarkingPosts.includes(p.id)}
+                      aria-pressed={true}
+                    >
+                      <Bookmark size={17} fill="currentColor" />
+                      {bookmarkingPosts.includes(p.id)
+                        ? 'Удаляем...'
+                        : 'Убрать из избранного'}
+                    </button>
+                  </div>
+                </article>
+              ))}
             </div>
           </section>
         )}
