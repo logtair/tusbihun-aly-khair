@@ -87,11 +87,11 @@ export default function App() {
   const [likeError, setLikeError] = useState('');
   const [likingPosts, setLikingPosts] = useState<string[]>([]);
 
-  // Состояния избранного
+  // Избранное
   const [bookmarkError, setBookmarkError] = useState('');
   const [bookmarkingPosts, setBookmarkingPosts] = useState<string[]>([]);
 
-  // Состояния комментариев
+  // Комментарии
   const [commentsByPost, setCommentsByPost] = useState<
     Record<string, PostComment[]>
   >({});
@@ -101,6 +101,15 @@ export default function App() {
   const [openCommentsPost, setOpenCommentsPost] = useState<string | null>(null);
   const [commentError, setCommentError] = useState('');
   const [sendingComments, setSendingComments] = useState<string[]>([]);
+
+  // Редактирование и удаление публикаций
+  const [editingPostId, setEditingPostId] = useState<string | null>(null);
+  const [editingPostText, setEditingPostText] = useState('');
+  const [savingPostId, setSavingPostId] = useState<string | null>(null);
+  const [confirmDeletePostId, setConfirmDeletePostId] = useState<string | null>(null);
+  const [deletingPostId, setDeletingPostId] = useState<string | null>(null);
+  const [postActionError, setPostActionError] = useState('');
+  const [postActionSuccess, setPostActionSuccess] = useState('');
 
   const [draftImage, setDraftImage] = useState<File | null>(null);
   const [photo, setPhoto] = useState<string | undefined>();
@@ -124,8 +133,7 @@ export default function App() {
     return () => URL.revokeObjectURL(photo);
   }, [photo]);
 
-  // Авторизация и загрузка профиля, публикаций,
-  // лайков, комментариев и избранного
+  // Загружаем профиль, публикации, лайки, комментарии и избранное
   useEffect(() => {
     let cancelled = false;
 
@@ -221,7 +229,7 @@ export default function App() {
 
         setProfileLoading(false);
 
-        // Загружаем настоящую ленту
+        // Загружаем публикации
         const { data: postsData, error: postsQueryError } =
           await client
             .from('posts')
@@ -238,7 +246,7 @@ export default function App() {
           );
         }
 
-        // Загружаем все лайки
+        // Загружаем лайки
         const { data: likesData, error: likesQueryError } = await client
           .from('post_likes')
           .select('post_id, user_id');
@@ -267,7 +275,7 @@ export default function App() {
           }
         }
 
-        // Загружаем сохранённые комментарии
+        // Загружаем комментарии
         const { data: commentsData, error: commentsQueryError } =
           await client
             .from('post_comments')
@@ -284,7 +292,6 @@ export default function App() {
           );
         }
 
-        // Группируем комментарии по публикациям
         const groupedComments: Record<string, PostComment[]> = {};
 
         for (const item of commentsData ?? []) {
@@ -309,7 +316,7 @@ export default function App() {
 
         setCommentsByPost(groupedComments);
 
-        // Загружаем избранное текущего пользователя
+        // Загружаем избранное
         const { data: bookmarksData, error: bookmarksQueryError } =
           await client
             .from('post_bookmarks')
@@ -330,7 +337,7 @@ export default function App() {
           )
         );
 
-        // Собираем публикации со счётчиками и статусами
+        // Собираем публикации
         const loadedPosts: Post[] = (postsData ?? []).map(
           (item: any) => ({
             id: String(item.id),
@@ -349,9 +356,7 @@ export default function App() {
 
         setPosts(loadedPosts);
 
-        console.log(
-          'ЛЕНТА, ЛАЙКИ, КОММЕНТАРИИ И ИЗБРАННОЕ УСПЕШНО ЗАГРУЖЕНЫ'
-        );
+        console.log('ДАННЫЕ УСПЕШНО ЗАГРУЖЕНЫ');
 
       } catch (error) {
         const message = error instanceof Error
@@ -397,7 +402,7 @@ export default function App() {
     setIsEditing(true);
   };
 
-  // Сохранение имени и описания
+  // Сохранение имени и описания профиля
   const saveProfile = async () => {
     const client = supabase;
 
@@ -597,13 +602,13 @@ export default function App() {
     setPhoto(URL.createObjectURL(file));
   };
 
-  // Удаление выбранной фотографии
+  // Удаление выбранной фотографии из формы публикации
   const removeDraftPhoto = () => {
     setDraftImage(null);
     setPhoto(undefined);
   };
 
-  // Публикация текста и фотографии
+  // Создание публикации
   const publish = async () => {
     const client = supabase;
 
@@ -635,7 +640,6 @@ export default function App() {
         throw new Error('Не удалось загрузить твой профиль.');
       }
 
-      // Имя автора автоматически берётся из профиля
       const authorName =
         profile.display_name?.trim() ||
         [profile.first_name, profile.last_name]
@@ -645,12 +649,10 @@ export default function App() {
         telegramName ||
         'Участник';
 
-      // Аватар автора берётся из профиля
       const authorAvatar = profile.avatar_url ?? null;
 
       let imageUrl: string | null = null;
 
-      // Загружаем выбранную фотографию в Supabase Storage
       if (draftImage) {
         const extensions: Record<string, string> = {
           'image/jpeg': 'jpg',
@@ -687,7 +689,6 @@ export default function App() {
 
         uploadedPath = filePath;
 
-        // Получаем публичную ссылку
         const { data: urlData } = client.storage
           .from('post-images')
           .getPublicUrl(filePath);
@@ -695,7 +696,6 @@ export default function App() {
         imageUrl = urlData.publicUrl;
       }
 
-      // Сохраняем публикацию в таблицу posts
       const { data, error } = await client
         .from('posts')
         .insert({
@@ -717,7 +717,6 @@ export default function App() {
         );
       }
 
-      // Создаём публикацию для отображения в ленте
       const newPost: Post = {
         id: String(data.id),
         userId: data.user_id,
@@ -734,7 +733,6 @@ export default function App() {
 
       setPosts(current => [newPost, ...current]);
 
-      // Файл теперь привязан к сохранённой публикации
       uploadedPath = null;
 
       setDraft('');
@@ -752,7 +750,6 @@ export default function App() {
       setPublishError(message);
       console.error('ОШИБКА ПУБЛИКАЦИИ:', error);
 
-      // Удаляем загруженный файл, если публикация не сохранилась
       if (uploadedPath && client) {
         const { error: cleanupError } = await client.storage
           .from('post-images')
@@ -768,7 +765,7 @@ export default function App() {
     }
   };
 
-  // Сохраняем лайк в Supabase или удаляем его при повторном нажатии
+  // Сохранение лайка
   const like = async (id: string) => {
     const client = supabase;
 
@@ -867,7 +864,6 @@ export default function App() {
 
     try {
       if (post.bookmarked) {
-        // Удаляем сохранение из Supabase
         const { error } = await client
           .from('post_bookmarks')
           .delete()
@@ -890,7 +886,6 @@ export default function App() {
         );
 
       } else {
-        // Добавляем сохранение в Supabase
         const { error } = await client
           .from('post_bookmarks')
           .insert({
@@ -931,7 +926,263 @@ export default function App() {
     }
   };
 
-  // Отправляем комментарий в Supabase от имени текущего пользователя
+  // Начало редактирования собственной публикации
+  const startEditingPost = (post: Post) => {
+    if (!profile || post.userId !== profile.id) {
+      setPostActionError('Можно редактировать только свои публикации.');
+      return;
+    }
+
+    setEditingPostId(post.id);
+    setEditingPostText(post.text);
+    setConfirmDeletePostId(null);
+    setPostActionError('');
+    setPostActionSuccess('');
+  };
+
+  // Отмена редактирования публикации
+  const cancelEditingPost = () => {
+    setEditingPostId(null);
+    setEditingPostText('');
+    setSavingPostId(null);
+    setPostActionError('');
+  };
+
+  // Сохранение нового текста публикации
+  const savePostEdit = async (postId: string) => {
+    const client = supabase;
+    const newText = editingPostText.trim();
+    const post = posts.find(item => item.id === postId);
+
+    if (!client || !profile || !post) {
+      setPostActionError('Не удалось найти публикацию или профиль.');
+      return;
+    }
+
+    if (post.userId !== profile.id) {
+      setPostActionError('Нельзя редактировать чужую публикацию.');
+      return;
+    }
+
+    if (!newText) {
+      setPostActionError('Текст публикации не может быть пустым.');
+      return;
+    }
+
+    if (newText.length > 5000) {
+      setPostActionError('Текст не должен превышать 5000 символов.');
+      return;
+    }
+
+    setSavingPostId(postId);
+    setPostActionError('');
+    setPostActionSuccess('');
+
+    try {
+      const { data: authData, error: authError } =
+        await client.auth.getUser();
+
+      if (authError || !authData.user) {
+        throw new Error('Не удалось подтвердить пользователя.');
+      }
+
+      if (authData.user.id !== profile.id) {
+        throw new Error('Несовпадение пользователя.');
+      }
+
+      // Обновляем только запись текущего пользователя
+      const { data, error } = await client
+        .from('posts')
+        .update({
+          content: newText
+        })
+        .eq('id', postId)
+        .eq('user_id', profile.id)
+        .select('id, content')
+        .maybeSingle();
+
+      if (error) {
+        throw new Error(error.message);
+      }
+
+      if (!data) {
+        throw new Error(
+          'Публикация не найдена или у тебя нет прав на её изменение.'
+        );
+      }
+
+      setPosts(current =>
+        current.map(item =>
+          item.id === postId
+            ? {
+                ...item,
+                text: data.content
+              }
+            : item
+        )
+      );
+
+      setEditingPostId(null);
+      setEditingPostText('');
+      setPostActionSuccess('Публикация успешно обновлена!');
+
+    } catch (error) {
+      const message = error instanceof Error
+        ? error.message
+        : String(error);
+
+      setPostActionError(`Не удалось сохранить публикацию: ${message}`);
+      console.error('ОШИБКА РЕДАКТИРОВАНИЯ ПУБЛИКАЦИИ:', error);
+
+    } finally {
+      setSavingPostId(null);
+    }
+  };
+
+  // Получаем путь фотографии внутри Storage из публичной ссылки
+  const getPostImagePath = (imageUrl?: string): string | null => {
+    if (!imageUrl) return null;
+
+    try {
+      const url = new URL(imageUrl);
+      const marker = '/storage/v1/object/public/post-images/';
+      const markerIndex = url.pathname.indexOf(marker);
+
+      if (markerIndex === -1) {
+        return null;
+      }
+
+      const encodedPath = url.pathname.slice(
+        markerIndex + marker.length
+      );
+
+      const path = decodeURIComponent(encodedPath);
+
+      return path || null;
+    } catch {
+      return null;
+    }
+  };
+
+  // Удаление собственной публикации
+  const deletePost = async (postId: string) => {
+    const client = supabase;
+    const post = posts.find(item => item.id === postId);
+
+    if (!client || !profile || !post) {
+      setPostActionError('Не удалось найти публикацию или профиль.');
+      return;
+    }
+
+    if (post.userId !== profile.id) {
+      setPostActionError('Нельзя удалять чужую публикацию.');
+      return;
+    }
+
+    setDeletingPostId(postId);
+    setPostActionError('');
+    setPostActionSuccess('');
+
+    try {
+      const { data: authData, error: authError } =
+        await client.auth.getUser();
+
+      if (authError || !authData.user) {
+        throw new Error('Не удалось подтвердить пользователя.');
+      }
+
+      if (authData.user.id !== profile.id) {
+        throw new Error('Несовпадение пользователя.');
+      }
+
+      // Удаляем запись только текущего пользователя.
+      // Связанные лайки, комментарии и сохранения удаляются
+      // автоматически благодаря ON DELETE CASCADE.
+      const { data, error } = await client
+        .from('posts')
+        .delete()
+        .eq('id', postId)
+        .eq('user_id', profile.id)
+        .select('id')
+        .maybeSingle();
+
+      if (error) {
+        throw new Error(error.message);
+      }
+
+      if (!data) {
+        throw new Error(
+          'Публикация не найдена или у тебя нет прав на удаление.'
+        );
+      }
+
+      // Убираем публикацию из интерфейса
+      setPosts(current =>
+        current.filter(item => item.id !== postId)
+      );
+
+      // Удаляем комментарии из локального состояния
+      setCommentsByPost(current => {
+        const updated = { ...current };
+        delete updated[postId];
+        return updated;
+      });
+
+      setCommentDrafts(current => {
+        const updated = { ...current };
+        delete updated[postId];
+        return updated;
+      });
+
+      if (openCommentsPost === postId) {
+        setOpenCommentsPost(null);
+      }
+
+      if (editingPostId === postId) {
+        setEditingPostId(null);
+        setEditingPostText('');
+      }
+
+      setConfirmDeletePostId(null);
+
+      // Пытаемся удалить фотографию из Storage
+      const imagePath = getPostImagePath(post.image);
+
+      if (imagePath && imagePath.startsWith(`${profile.id}/`)) {
+        const { error: imageDeleteError } = await client.storage
+          .from('post-images')
+          .remove([imagePath]);
+
+        if (imageDeleteError) {
+          console.error(
+            'ПУБЛИКАЦИЯ УДАЛЕНА, НО ФОТО НЕ УДАЛЕНО:',
+            imageDeleteError
+          );
+
+          setPostActionSuccess(
+            'Публикация удалена, но фотографию не удалось удалить из хранилища.'
+          );
+        } else {
+          setPostActionSuccess('Публикация и фотография успешно удалены!');
+        }
+      } else {
+        setPostActionSuccess('Публикация успешно удалена!');
+      }
+
+    } catch (error) {
+      const message = error instanceof Error
+        ? error.message
+        : String(error);
+
+      setPostActionError(`Не удалось удалить публикацию: ${message}`);
+      console.error('ОШИБКА УДАЛЕНИЯ ПУБЛИКАЦИИ:', error);
+
+    } finally {
+      setDeletingPostId(null);
+    }
+  };
+
+  // Отправка комментария
   const addComment = async (postId: string) => {
     const client = supabase;
     const content = (commentDrafts[postId] ?? '').trim();
@@ -1007,7 +1258,6 @@ export default function App() {
         createdAt: data.created_at
       };
 
-      // Добавляем новый комментарий на экран
       setCommentsByPost(current => ({
         ...current,
         [postId]: [
@@ -1016,7 +1266,6 @@ export default function App() {
         ]
       }));
 
-      // Увеличиваем счётчик комментариев
       setPosts(current =>
         current.map(item =>
           item.id === postId
@@ -1028,7 +1277,6 @@ export default function App() {
         )
       );
 
-      // Очищаем поле ввода
       setCommentDrafts(current => ({
         ...current,
         [postId]: ''
@@ -1054,7 +1302,7 @@ export default function App() {
     }
   };
 
-  // Форматирование даты комментария
+  // Дата комментария
   const formatCommentDate = (date: string) => {
     const parsedDate = new Date(date);
 
@@ -1079,8 +1327,136 @@ export default function App() {
           .includes(query.toLowerCase()))
   );
 
-  // Публикации, сохранённые текущим пользователем
   const savedPosts = posts.filter(post => post.bookmarked);
+
+  // Кнопки управления своими публикациями.
+  // Они не отображаются под чужими публикациями.
+  const renderPostOwnerActions = (post: Post) => {
+    if (!profile || post.userId !== profile.id) {
+      return null;
+    }
+
+    const isEditingThis = editingPostId === post.id;
+    const isSavingThis = savingPostId === post.id;
+    const isDeletingThis = deletingPostId === post.id;
+
+    return (
+      <div style={{
+        marginTop: 12,
+        paddingTop: 10,
+        borderTop: '1px solid rgba(0,0,0,0.08)'
+      }}>
+        {!isEditingThis ? (
+          <div style={{
+            display: 'flex',
+            gap: 8,
+            flexWrap: 'wrap'
+          }}>
+            <button
+              className="outline"
+              onClick={() => startEditingPost(post)}
+              disabled={isDeletingThis}
+            >
+              <Pencil size={15} />
+              Редактировать
+            </button>
+
+            <button
+              className="outline"
+              onClick={() => {
+                setConfirmDeletePostId(post.id);
+                setPostActionError('');
+                setPostActionSuccess('');
+              }}
+              disabled={isDeletingThis}
+            >
+              <Trash2 size={15} />
+              Удалить
+            </button>
+          </div>
+        ) : (
+          <div style={{ display: 'grid', gap: 8 }}>
+            <strong>Редактирование публикации</strong>
+
+            <textarea
+              rows={5}
+              maxLength={5000}
+              value={editingPostText}
+              onChange={e => setEditingPostText(e.target.value)}
+              placeholder="Текст публикации..."
+              disabled={isSavingThis}
+            />
+
+            <small className="hint">
+              {editingPostText.length}/5000 символов
+            </small>
+
+            <div style={{
+              display: 'flex',
+              gap: 8,
+              flexWrap: 'wrap'
+            }}>
+              <button
+                className="primary"
+                onClick={() => void savePostEdit(post.id)}
+                disabled={isSavingThis || !editingPostText.trim()}
+              >
+                <Save size={15} />
+                {isSavingThis ? 'Сохраняем...' : 'Сохранить изменения'}
+              </button>
+
+              <button
+                className="outline"
+                onClick={cancelEditingPost}
+                disabled={isSavingThis}
+              >
+                Отмена
+              </button>
+            </div>
+          </div>
+        )}
+
+        {confirmDeletePostId === post.id && (
+          <div style={{
+            marginTop: 10,
+            padding: 12,
+            borderRadius: 10,
+            background: 'rgba(180,35,24,0.07)'
+          }}>
+            <strong>Удалить эту публикацию?</strong>
+
+            <p className="hint">
+              Она исчезнет из ленты. Связанные лайки,
+              комментарии и сохранения тоже будут удалены.
+            </p>
+
+            <div style={{
+              display: 'flex',
+              gap: 8,
+              flexWrap: 'wrap'
+            }}>
+              <button
+                className="primary"
+                onClick={() => void deletePost(post.id)}
+                disabled={isDeletingThis}
+              >
+                <Trash2 size={15} />
+                {isDeletingThis ? 'Удаляем...' : 'Да, удалить'}
+              </button>
+
+              <button
+                className="outline"
+                onClick={() => setConfirmDeletePostId(null)}
+                disabled={isDeletingThis}
+              >
+                Отмена
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="shell">
@@ -1204,6 +1580,21 @@ export default function App() {
               </p>
             )}
 
+            {postActionError && (
+              <p style={{
+                color: '#b42318',
+                overflowWrap: 'anywhere'
+              }}>
+                {postActionError}
+              </p>
+            )}
+
+            {postActionSuccess && (
+              <p style={{ color: 'green' }}>
+                {postActionSuccess}
+              </p>
+            )}
+
             {!feedLoading && !feedError && shown.length === 0 && (
               <div className="empty">
                 <BookOpen />
@@ -1305,7 +1696,9 @@ export default function App() {
                     </button>
                   </div>
 
-                  {/* Блок комментариев */}
+                  {renderPostOwnerActions(p)}
+
+                  {/* Комментарии */}
                   {openCommentsPost === p.id && (
                     <section
                       className="comments-panel"
@@ -1546,7 +1939,7 @@ export default function App() {
           </section>
         )}
 
-        {/* Вкладка избранного */}
+        {/* Избранное */}
         {tab === 'Подборки' && (
           <section className="panel">
             <small>СОХРАНЯЙ ВАЖНОЕ</small>
@@ -1661,6 +2054,8 @@ export default function App() {
                         : 'Убрать из избранного'}
                     </button>
                   </div>
+
+                  {renderPostOwnerActions(p)}
                 </article>
               ))}
             </div>
