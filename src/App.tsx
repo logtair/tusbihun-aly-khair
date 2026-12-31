@@ -82,6 +82,65 @@ const memberDisplayName = (member: Profile) => {
     'Участник';
 };
 
+// Особое оформление для выбранного участника сообщества
+const isMoonMemberName = (name?: string | null) => {
+  return (name ?? '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLowerCase() === 'gusainieva patimat';
+};
+
+const renderMemberName = (name: string) => {
+  if (!isMoonMemberName(name)) {
+    return name;
+  }
+
+  return (
+    <span
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 6,
+        flexWrap: 'wrap'
+      }}
+    >
+      <span
+        style={{
+          color: '#C99A32',
+          fontWeight: 800,
+          textShadow: '0 1px 8px rgba(201,154,50,0.28)'
+        }}
+      >
+        {name}
+      </span>
+
+      <span
+        aria-hidden="true"
+        style={{
+          color: '#C99A32',
+          fontSize: 18,
+          lineHeight: 1
+        }}
+      >
+        ☾
+      </span>
+
+      <span
+        lang="ar"
+        dir="rtl"
+        style={{
+          color: '#C99A32',
+          fontSize: 15,
+          fontWeight: 700,
+          lineHeight: 1.4
+        }}
+      >
+        القمر
+      </span>
+    </span>
+  );
+};
+
 export default function App() {
   const [tab, setTab] = useState<Tab>('Лента');
   const [posts, setPosts] = useState<Post[]>([]);
@@ -1856,7 +1915,7 @@ export default function App() {
                     flexWrap: 'wrap',
                     alignItems: 'baseline'
                   }}>
-                    <strong>{comment.author}</strong>
+                    <strong>{renderMemberName(comment.author)}</strong>
                     <small className="hint">
                       {formatCommentDate(comment.createdAt)}
                     </small>
@@ -1956,7 +2015,7 @@ export default function App() {
         </span>
 
         <div>
-          <b>{p.author}</b>
+          <b>{renderMemberName(p.author)}</b>
           <small>Литературный дневник</small>
         </div>
 
@@ -2342,13 +2401,15 @@ export default function App() {
 
             <p className="hint">
               Автор: <strong>
-                {profile?.display_name ||
+                {renderMemberName(
+                  profile?.display_name ||
                   [profile?.first_name, profile?.last_name]
                     .filter(Boolean)
                     .join(' ') ||
                   (profile?.username ? `@${profile.username}` : '') ||
                   telegramName ||
-                  'Загружаем профиль...'}
+                  'Загружаем профиль...'
+                )}
               </strong>
             </p>
 
@@ -2557,11 +2618,13 @@ export default function App() {
             {!isEditing ? (
               <>
                 <h2>
-                  {profile?.display_name ||
+                  {renderMemberName(
+                    profile?.display_name ||
                     [profile?.first_name, profile?.last_name]
                       .filter(Boolean)
                       .join(' ') ||
-                    'Мой профиль'}
+                    'Мой профиль'
+                  )}
                 </h2>
 
                 <p>
@@ -2849,7 +2912,7 @@ export default function App() {
                                 display: 'block',
                                 overflowWrap: 'anywhere'
                               }}>
-                                {memberDisplayName(member)}
+                                {renderMemberName(memberDisplayName(member))}
                               </strong>
 
                               <small className="hint">
@@ -3013,7 +3076,7 @@ export default function App() {
                             )}
 
                             <div style={{ minWidth: 0 }}>
-                              <strong>{post.author}</strong>
+                              <strong>{renderMemberName(post.author)}</strong>
                               <small style={{ display: 'block' }}>
                                 {post.category}
                               </small>
