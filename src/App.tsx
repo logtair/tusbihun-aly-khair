@@ -3611,19 +3611,19 @@ export default function App() {
 
       /* Изумрудный венок — только над публикациями аккаунта @manyak_05. */
       .shell[data-theme] .post.post-wreath-member .post-wreath-ornament {
-        display: block;
-        position: relative;
-        z-index: 3;
-        width: min(220px, 72%);
-        height: 76px;
-        margin: -4px auto -3px;
-        pointer-events: none;
-        background-image: url("${emeraldWreathImage}");
-        background-position: center;
-        background-repeat: no-repeat;
-        background-size: contain;
-        opacity: 0.96;
-      }
+  display: block;
+  position: relative;
+  z-index: 3;
+  width: min(112px, 38%);
+  height: 38px;
+  margin: -2px auto -3px;
+  pointer-events: none;
+  background-image: url("${emeraldWreathImage}");
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: contain;
+  opacity: 0.28;
+}
 
       /* Машинописная типографика публикаций */
       .shell[data-theme] .post .copy {
