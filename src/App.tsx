@@ -2107,15 +2107,16 @@ export default function App() {
       }
 
       .shell[data-theme="dark"] {
-        --page-bg: #171d19;
-        --surface: #222a23;
-        --surface-soft: #2c352d;
-        --surface-tint: #273128;
-        --ink: #f1e8d8;
-        --muted: #b2a58f;
-        --accent: #b98c4d;
+        /* Первоначальная шоколадная тёмная тема */
+        --page-bg: #211d1d;
+        --surface: #2b2525;
+        --surface-soft: #342c2c;
+        --surface-tint: #3a3031;
+        --ink: #f0e5df;
+        --muted: #b6a49c;
+        --accent: #bd9254;
         --accent-strong: #dfb86e;
-        --line: #4a513f;
+        --line: #4a3d3b;
         --soft-shadow: 0 14px 34px rgba(0, 0, 0, 0.24);
         --app-background: var(--page-bg);
         color-scheme: dark;
@@ -2221,8 +2222,6 @@ export default function App() {
         height: 36px;
         padding: 0;
       }
-
-
 
       .shell[data-theme] .heading h2,
       .shell[data-theme] .panel h2 {
@@ -2426,7 +2425,8 @@ export default function App() {
           animation-duration: 0.01ms !important;
         }
       }
-      /* Ornamental, compact header inspired by the selected literary style */
+
+      /* Орнаментальная компактная шапка */
       .shell[data-theme] > header {
         position: relative;
         isolation: isolate;
@@ -2498,7 +2498,7 @@ export default function App() {
         text-shadow: 0 2px 7px color-mix(in srgb, var(--accent) 25%, transparent);
       }
 
-      /* One-line author names: the card stays aligned even with long usernames */
+      /* Имена авторов в одну строку */
       .shell[data-theme] .posttop {
         display: flex;
         align-items: center;
@@ -2568,7 +2568,7 @@ export default function App() {
         font-size: 11px;
       }
 
-      /* iOS and Telegram WebView: 16px prevents automatic focus zoom */
+      /* Поля ввода: шрифт 16 px предотвращает автоприближение на iPhone */
       .shell[data-theme] input:not([type="file"]),
       .shell[data-theme] textarea,
       .shell[data-theme] select {
@@ -2641,27 +2641,372 @@ export default function App() {
         box-shadow: none !important;
       }
 
-      .shell[data-theme] .composer-caption {
+      .shell[data-theme] .post-composer-label {
         display: block;
-        margin: 3px 4px 7px;
+        margin-top: 18px;
+        color: var(--ink);
+        font-family: Georgia, 'Times New Roman', serif;
+        font-size: 15px;
+      }
+
+      .shell[data-theme] .post-composer-input {
+        min-height: 210px;
+        margin-top: 9px;
+        padding: 20px;
+        border-radius: 23px !important;
+        background:
+          linear-gradient(145deg, var(--surface-tint), var(--surface)) !important;
+        line-height: 1.75;
+        box-shadow: inset 0 1px 0 rgba(255,255,255,0.5), 0 10px 26px rgba(74,54,39,0.055);
+      }
+
+      .shell[data-theme] .edit-post-input,
+      .shell[data-theme] .profile-bio-input {
+        min-height: 125px;
+        margin-top: 7px;
+        border-radius: 19px !important;
+      }
+
+      /* Плавающая нижняя панель */
+      .shell[data-theme] > main {
+        padding-bottom: calc(118px + env(safe-area-inset-bottom)) !important;
+        background-image: radial-gradient(ellipse at 8% 0%, color-mix(in srgb, var(--accent) 5%, transparent), transparent 38%);
+      }
+
+      .shell[data-theme] > nav,
+      .shell[data-theme] > nav.bottom-island {
+        position: fixed !important;
+        left: 12px !important;
+        right: 12px !important;
+        bottom: calc(10px + env(safe-area-inset-bottom)) !important;
+        z-index: 1000 !important;
+        display: grid !important;
+        grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+        align-items: center !important;
+        justify-content: stretch !important;
+        gap: 4px !important;
+        width: auto !important;
+        max-width: 520px !important;
+        height: 74px !important;
+        margin: 0 auto !important;
+        padding: 7px 9px !important;
+        box-sizing: border-box !important;
+        overflow: visible !important;
+        border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--line)) !important;
+        border-radius: 26px !important;
+        background: color-mix(in srgb, var(--surface) 91%, transparent) !important;
+        box-shadow: 0 12px 34px rgba(44, 32, 24, 0.16), inset 0 1px 0 rgba(255,255,255,0.48) !important;
+        -webkit-backdrop-filter: blur(20px) saturate(1.25);
+        backdrop-filter: blur(20px) saturate(1.25);
+      }
+
+      .shell[data-theme] > nav .nav-item {
+        display: flex !important;
+        position: relative;
+        flex-direction: column !important;
+        align-items: center !important;
+        justify-content: center !important;
+        gap: 4px !important;
+        width: 100% !important;
+        min-width: 0 !important;
+        height: 58px !important;
+        margin: 0 !important;
+        padding: 4px 2px !important;
+        border: 0 !important;
+        border-radius: 18px !important;
+        background: transparent !important;
+        color: var(--muted) !important;
+        font-size: 10px !important;
+        line-height: 1 !important;
+        font-weight: 500;
+        white-space: nowrap;
+        transform: none !important;
+        box-shadow: none !important;
+        -webkit-tap-highlight-color: transparent;
+      }
+
+      .shell[data-theme] > nav .nav-item svg {
+        display: block;
+        flex: 0 0 auto;
+        width: 21px;
+        height: 21px;
+        transition: color 180ms ease, opacity 180ms ease;
+      }
+
+      .shell[data-theme] > nav .nav-item.selected:not(.nav-create) {
+        color: var(--accent-strong) !important;
+        background: color-mix(in srgb, var(--accent) 10%, transparent) !important;
+      }
+
+      .shell[data-theme] > nav .nav-item.selected:not(.nav-create)::after {
+        content: '';
+        position: absolute;
+        bottom: 1px;
+        left: 50%;
+        width: 4px;
+        height: 4px;
+        border-radius: 50%;
+        background: var(--accent-strong);
+        transform: translateX(-50%);
+      }
+
+      .shell[data-theme] > nav .nav-item.nav-create {
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        justify-self: center !important;
+        align-self: center !important;
+        width: 50px !important;
+        min-width: 50px !important;
+        height: 50px !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        border: 1px solid color-mix(in srgb, var(--accent-strong) 55%, var(--accent)) !important;
+        border-radius: 50% !important;
+        background: linear-gradient(145deg, #c99d5d, #a97936) !important;
+        color: #fffaf1 !important;
+        box-shadow: 0 6px 16px rgba(139, 94, 39, 0.28), inset 0 1px 0 rgba(255,255,255,0.45) !important;
+        transform: none !important;
+        top: 0 !important;
+      }
+
+      .shell[data-theme] > nav .nav-item.nav-create svg {
+        width: 24px;
+        height: 24px;
+        stroke-width: 2;
+      }
+
+      .shell[data-theme] > nav .nav-item.nav-create span {
+        display: none !important;
+      }
+
+      .shell[data-theme] > nav .nav-item:active {
+        transform: scale(0.96) !important;
+      }
+
+      .shell[data-theme] > nav .nav-item.nav-create:active {
+        transform: scale(0.96) !important;
+      }
+
+      .shell[data-theme] .post {
+        background-image: radial-gradient(ellipse at 100% 0%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 38%);
+      }
+
+      .shell[data-theme] .posttop .avatar {
+        flex: 0 0 40px;
+        width: 40px;
+        height: 40px;
+        border-radius: 50%;
+      }
+
+      @media (max-width: 360px) {
+        .shell[data-theme] > header {
+          padding-left: 12px;
+          padding-right: 12px;
+        }
+
+        .shell[data-theme] .brand {
+          gap: 8px;
+        }
+
+        .shell[data-theme] .brand .mark {
+          flex-basis: 43px;
+          width: 43px;
+          height: 43px;
+          font-size: 30px;
+        }
+
+        .shell[data-theme] .brand b {
+          font-size: 16px;
+        }
+
+        .shell[data-theme] .brand small {
+          font-size: 10px;
+        }
+
+        .shell[data-theme] > nav,
+        .shell[data-theme] > nav.bottom-island {
+          left: 8px !important;
+          right: 8px !important;
+          gap: 1px !important;
+          padding-left: 5px !important;
+          padding-right: 5px !important;
+        }
+
+        .shell[data-theme] > nav .nav-item {
+          font-size: 9px !important;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .shell[data-theme] > nav .nav-item,
+        .shell[data-theme] > nav .nav-item svg {
+          transition: none !important;
+        }
+      }
+
+      /* Дополнительные детали фирменного оформления и адаптация ввода */
+      .shell[data-theme] > header {
+        min-height: 82px;
+      }
+
+      .shell[data-theme] .header-flourish {
+        position: absolute;
+        top: -5px;
+        right: 0;
+        width: 170px;
+        height: 82px;
         color: var(--accent-strong);
-        font-family: Arial, sans-serif;
-        font-size: 9px;
+        opacity: 0.34;
+        pointer-events: none;
+        z-index: 0;
+      }
+
+      .shell[data-theme="dark"] .header-flourish {
+        opacity: 0.42;
+      }
+
+      .shell[data-theme] .brand .mark {
+        background: radial-gradient(circle at center, var(--surface) 0 48%, color-mix(in srgb, var(--accent) 10%, var(--surface)) 49% 100%) !important;
+        border: 1.5px solid var(--accent) !important;
+        box-shadow: 0 5px 16px color-mix(in srgb, var(--accent) 18%, transparent), inset 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent) !important;
+      }
+
+      .shell[data-theme] .brand .mark::before {
+        inset: 3px !important;
+        border: 1px solid color-mix(in srgb, var(--accent) 58%, transparent) !important;
+        background: none !important;
+        -webkit-mask: none !important;
+        mask: none !important;
+      }
+
+      .shell[data-theme] .brand .mark::after {
+        inset: 8px !important;
+        border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent) !important;
+        border-radius: 8px !important;
+      }
+
+      .shell[data-theme] .mark-ornament {
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+        width: 100%;
+        height: 100%;
+        color: color-mix(in srgb, var(--accent-strong) 83%, transparent);
+        pointer-events: none;
+      }
+
+      .shell[data-theme] .brand .mark-letter {
+        z-index: 3;
+        font-size: 30px;
+        line-height: 1;
+        text-shadow: 0 1px 5px color-mix(in srgb, var(--accent) 23%, transparent);
+      }
+
+      .shell[data-theme] .member-name {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        max-width: 100%;
+        min-width: 0;
+        vertical-align: middle;
+        white-space: nowrap;
+        flex-wrap: nowrap;
+        overflow: hidden;
+      }
+
+      .shell[data-theme] .member-name-text {
+        display: inline-block;
+        min-width: 0;
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .shell[data-theme] .member-name-crescent {
+        flex: 0 0 auto;
+        color: #c99a32;
+        font-size: 17px;
+        line-height: 1;
+      }
+
+      .shell[data-theme] .member-name-arabic {
+        flex: 0 0 auto;
+        color: #c99a32;
+        font-size: 14px;
         font-weight: 700;
-        letter-spacing: 1.7px;
+        line-height: 1.2;
+      }
+
+      .shell[data-theme] .posttop .post-author-meta > b,
+      .shell[data-theme] .comment-author-line > strong {
+        min-width: 0;
+        white-space: nowrap !important;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .shell[data-theme] .posttop .post-author-meta > b .member-name,
+      .shell[data-theme] .comment-author-line > strong .member-name {
+        max-width: 100%;
+        min-width: 0;
+        vertical-align: middle;
+      }
+
+      /* Поля не должны вызывать автоматическое приближение экрана на iPhone */
+      .shell[data-theme] input:not([type="file"]),
+      .shell[data-theme] textarea,
+      .shell[data-theme] select,
+      .shell[data-theme] .comment-composer-input,
+      .shell[data-theme] .post-composer-input {
+        font-size: 16px !important;
+        -webkit-text-size-adjust: 100% !important;
+        text-size-adjust: 100% !important;
+        touch-action: manipulation;
+        scroll-margin-bottom: 150px;
+      }
+
+      .shell[data-theme] .comment-composer {
+        display: block;
+        margin-top: 12px;
+        padding: 13px 14px 11px;
+        border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--line));
+        border-radius: 22px;
+        background: linear-gradient(145deg, var(--surface-tint), var(--surface));
+        box-shadow: 0 8px 24px rgba(58, 42, 31, 0.07), inset 0 1px 0 rgba(255,255,255,0.42);
+      }
+
+      .shell[data-theme] .comment-composer-label {
+        display: block;
+        min-width: 0;
       }
 
       .shell[data-theme] .comment-composer-input {
-        min-height: 78px;
-        padding: 9px 10px 7px;
+        display: block;
+        width: 100%;
+        min-height: 68px;
+        padding: 8px 3px 4px;
         border: 0 !important;
-        border-radius: 13px !important;
+        border-radius: 0 !important;
         background: transparent !important;
         box-shadow: none !important;
         color: var(--ink) !important;
         font-family: Georgia, 'Times New Roman', serif;
-        font-size: 15px;
-        resize: vertical;
+        font-size: 16px !important;
+        line-height: 1.55;
+        resize: none;
+      }
+
+      .shell[data-theme] .comment-composer-input:focus {
+        border: 0 !important;
+        outline: none !important;
+        box-shadow: none !important;
+      }
+
+      .shell[data-theme] .comment-composer-input::placeholder {
+        color: var(--muted) !important;
+        font-style: italic;
       }
 
       .shell[data-theme] .composer-footer {
@@ -2669,12 +3014,14 @@ export default function App() {
         align-items: center;
         justify-content: space-between;
         gap: 10px;
-        margin-top: 6px;
+        padding-top: 9px;
+        border-top: 1px solid color-mix(in srgb, var(--accent) 20%, var(--line));
       }
 
       .shell[data-theme] .composer-counter {
         color: var(--muted);
         font-size: 11px;
+        letter-spacing: 0.2px;
       }
 
       .shell[data-theme] .composer-send {
@@ -2683,9 +3030,10 @@ export default function App() {
         justify-content: center;
         gap: 7px;
         min-height: 38px;
-        padding: 8px 14px;
+        padding: 8px 15px;
         border-radius: 999px;
         font-size: 13px;
+        line-height: 1;
       }
 
       .shell[data-theme] .post-composer-card {
@@ -2835,6 +3183,251 @@ export default function App() {
         .shell[data-theme] .posttop .post-author-meta > b {
           font-size: 13px;
         }
+      }
+
+      /* Исправленная компактная шапка, ширина ленты и центрирование нижнего меню */
+      .shell[data-theme] {
+        position: relative;
+        width: 100%;
+        max-width: 100%;
+        min-height: 100dvh;
+        box-sizing: border-box;
+        overflow-x: clip;
+      }
+
+      .shell[data-theme] > header {
+        position: relative !important;
+        display: flex !important;
+        flex-flow: row nowrap !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        gap: 9px !important;
+        width: 100% !important;
+        height: 82px !important;
+        min-height: 82px !important;
+        max-height: 82px !important;
+        box-sizing: border-box !important;
+        padding: 8px 13px !important;
+        margin: 0 !important;
+        overflow: hidden !important;
+      }
+
+      .shell[data-theme] .brand {
+        display: flex !important;
+        flex: 1 1 auto !important;
+        align-items: center !important;
+        gap: 9px !important;
+        width: auto !important;
+        min-width: 0 !important;
+        max-width: calc(100% - 84px) !important;
+        margin: 0 !important;
+      }
+
+      .shell[data-theme] .brand .mark {
+        display: flex !important;
+        position: relative !important;
+        flex: 0 0 46px !important;
+        width: 46px !important;
+        height: 46px !important;
+        min-width: 46px !important;
+        margin: 0 !important;
+      }
+
+      .shell[data-theme] .brand > div {
+        display: block !important;
+        flex: 1 1 auto !important;
+        width: 0 !important;
+        min-width: 0 !important;
+        overflow: hidden !important;
+      }
+
+      .shell[data-theme] .brand b {
+        display: block !important;
+        width: 100% !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+        white-space: nowrap !important;
+        font-size: clamp(14px, 4vw, 18px) !important;
+        line-height: 1.15 !important;
+      }
+
+      .shell[data-theme] .brand small {
+        display: block !important;
+        width: 100% !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+        white-space: nowrap !important;
+        font-size: 10px !important;
+        line-height: 1.2 !important;
+      }
+
+      .shell[data-theme] > header > div:last-child {
+        display: flex !important;
+        flex: 0 0 auto !important;
+        align-items: center !important;
+        justify-content: flex-end !important;
+        gap: 6px !important;
+        width: auto !important;
+        min-width: 76px !important;
+        margin: 0 !important;
+      }
+
+      .shell[data-theme] .header-flourish {
+        top: 0 !important;
+        right: 0 !important;
+        width: 116px !important;
+        height: 78px !important;
+        opacity: 0.2 !important;
+      }
+
+      .shell[data-theme] > main {
+        display: block;
+        width: 100%;
+        max-width: 100%;
+        box-sizing: border-box;
+        margin: 0 auto !important;
+        padding-top: 14px !important;
+        padding-bottom: calc(112px + env(safe-area-inset-bottom)) !important;
+        overflow: visible;
+      }
+
+      .shell[data-theme] > nav.bottom-island {
+        position: fixed !important;
+        left: 50% !important;
+        right: auto !important;
+        bottom: calc(10px + env(safe-area-inset-bottom)) !important;
+        transform: translateX(-50%) !important;
+        display: grid !important;
+        grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+        align-items: center !important;
+        justify-content: stretch !important;
+        gap: 3px !important;
+        width: min(520px, calc(100vw - 24px)) !important;
+        max-width: calc(100vw - 24px) !important;
+        height: 74px !important;
+        min-height: 74px !important;
+        max-height: 74px !important;
+        margin: 0 !important;
+        padding: 7px 8px !important;
+        box-sizing: border-box !important;
+        overflow: visible !important;
+        border: 1px solid color-mix(in srgb, var(--accent) 36%, var(--line)) !important;
+        border-radius: 25px !important;
+        background: color-mix(in srgb, var(--surface) 94%, transparent) !important;
+        box-shadow: 0 12px 34px rgba(20, 14, 12, 0.24), inset 0 1px 0 rgba(255,255,255,0.12) !important;
+        -webkit-backdrop-filter: blur(20px) saturate(1.2) !important;
+        backdrop-filter: blur(20px) saturate(1.2) !important;
+        z-index: 9999 !important;
+      }
+
+      .shell[data-theme] > nav.bottom-island .nav-item {
+        position: relative !important;
+        display: flex !important;
+        flex-flow: column nowrap !important;
+        align-items: center !important;
+        justify-content: center !important;
+        justify-self: stretch !important;
+        align-self: center !important;
+        gap: 4px !important;
+        width: 100% !important;
+        min-width: 0 !important;
+        max-width: 100% !important;
+        height: 58px !important;
+        min-height: 58px !important;
+        margin: 0 !important;
+        padding: 3px 1px !important;
+        border: 0 !important;
+        border-radius: 16px !important;
+        background: transparent !important;
+        color: var(--muted) !important;
+        font-size: 10px !important;
+        font-weight: 500 !important;
+        line-height: 1 !important;
+        white-space: nowrap !important;
+        transform: none !important;
+        box-shadow: none !important;
+      }
+
+      .shell[data-theme] > nav.bottom-island .nav-item svg {
+        display: block !important;
+        flex: 0 0 auto !important;
+        width: 21px !important;
+        height: 21px !important;
+        margin: 0 !important;
+      }
+
+      .shell[data-theme] > nav.bottom-island .nav-item.selected:not(.nav-create) {
+        color: var(--accent-strong) !important;
+        background: color-mix(in srgb, var(--accent) 11%, transparent) !important;
+      }
+
+      .shell[data-theme] > nav.bottom-island .nav-item.nav-create {
+        display: flex !important;
+        position: relative !important;
+        align-items: center !important;
+        justify-content: center !important;
+        justify-self: center !important;
+        align-self: center !important;
+        flex: 0 0 50px !important;
+        width: 50px !important;
+        min-width: 50px !important;
+        max-width: 50px !important;
+        height: 50px !important;
+        min-height: 50px !important;
+        max-height: 50px !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: 1px solid #d5ad68 !important;
+        border-radius: 50% !important;
+        background: linear-gradient(145deg, #c99d5d, #a97936) !important;
+        color: #fffaf1 !important;
+        box-shadow: 0 6px 16px rgba(139, 94, 39, 0.28), inset 0 1px 0 rgba(255,255,255,0.35) !important;
+        line-height: 0 !important;
+        transform: none !important;
+        top: auto !important;
+        bottom: auto !important;
+      }
+
+      .shell[data-theme] > nav.bottom-island .nav-item.nav-create svg {
+        display: block !important;
+        width: 24px !important;
+        height: 24px !important;
+        margin: 0 !important;
+        transform: none !important;
+      }
+
+      .shell[data-theme] > nav.bottom-island .nav-item.nav-create span {
+        display: none !important;
+      }
+
+      .shell[data-theme] > nav.bottom-island .nav-item:active {
+        transform: scale(0.96) !important;
+      }
+
+      .shell[data-theme] > nav.bottom-island .nav-item.nav-create:active {
+        transform: scale(0.94) !important;
+      }
+
+      .shell[data-theme] > footer {
+        padding-bottom: calc(100px + env(safe-area-inset-bottom));
+      }
+
+      .shell[data-theme="dark"] .post,
+      .shell[data-theme="dark"] .panel,
+      .shell[data-theme="dark"] .comments-panel,
+      .shell[data-theme="dark"] .comment-composer,
+      .shell[data-theme="dark"] .post-composer-card {
+        background-color: var(--surface);
+      }
+
+      .shell[data-theme="dark"] .post,
+      .shell[data-theme="dark"] .panel,
+      .shell[data-theme="dark"] .comments-panel {
+        border-color: var(--line);
+      }
+
+      .shell[data-theme="dark"] > nav.bottom-island {
+        background: color-mix(in srgb, #2b2525 94%, transparent) !important;
       }
 
     `}</style>
