@@ -3,10 +3,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { verifyTelegramUser } from './telegram-auth';
 import { supabase } from './lib/supabase';
 import {
-  BookOpen, Search, Plus, Bookmark, UserRound, Heart,
+  House, Search, Plus, Bookmark, BookmarkCheck, CircleUserRound, Heart,
   MessageCircle, ShieldCheck, Bell, MoreHorizontal,
   Send, ImagePlus, Trash2, Pencil, Save,
-  Users, Ban, CheckCircle, RefreshCw, Sun, Moon
+  Users, Ban, CheckCircle, RefreshCw, Sun, Moon, BookOpen
 } from 'lucide-react';
 
 type Post = {
@@ -92,52 +92,21 @@ const isMoonMemberName = (name?: string | null) => {
 };
 
 const renderMemberName = (name: string) => {
-  if (!isMoonMemberName(name)) {
-    return name;
+  const safeName = name?.trim() || 'Участник';
+
+  if (!isMoonMemberName(safeName)) {
+    return (
+      <span className="member-name">
+        <span className="member-name-text">{safeName}</span>
+      </span>
+    );
   }
 
   return (
-    <span
-      style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: 6,
-        flexWrap: 'wrap'
-      }}
-    >
-      <span
-        style={{
-          color: '#C99A32',
-          fontWeight: 800,
-          textShadow: '0 1px 8px rgba(201,154,50,0.28)'
-        }}
-      >
-        {name}
-      </span>
-
-      <span
-        aria-hidden="true"
-        style={{
-          color: '#C99A32',
-          fontSize: 18,
-          lineHeight: 1
-        }}
-      >
-        ☾
-      </span>
-
-      <span
-        lang="ar"
-        dir="rtl"
-        style={{
-          color: '#C99A32',
-          fontSize: 15,
-          fontWeight: 700,
-          lineHeight: 1.4
-        }}
-      >
-        القمر
-      </span>
+    <span className="member-name member-name-special">
+      <span className="member-name-text">{safeName}</span>
+      <span className="member-name-crescent" aria-hidden="true">☾</span>
+      <span className="member-name-arabic" lang="ar" dir="rtl">القمر</span>
     </span>
   );
 };
@@ -232,6 +201,22 @@ export default function App() {
       // Если хранилище недоступно, тема всё равно действует до закрытия приложения.
     }
   }, [theme]);
+
+  // Настраиваем viewport для Telegram WebView и мобильных экранов.
+  // Масштабирование пользователем не запрещаем; автоувеличение полей предотвращается размером шрифта 16px.
+  useEffect(() => {
+    const viewport = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
+    if (!viewport) return;
+
+    const previousContent = viewport.content;
+    if (!previousContent.includes('viewport-fit=cover')) {
+      viewport.content = `${previousContent}, viewport-fit=cover`;
+    }
+
+    return () => {
+      viewport.content = previousContent;
+    };
+  }, []);
 
   const isAdmin = Boolean(
     profile && adminRoles.includes(profile.role)
@@ -1778,6 +1763,7 @@ export default function App() {
             <strong>Редактирование публикации</strong>
 
             <textarea
+              className="edit-post-input"
               rows={5}
               maxLength={5000}
               value={editingPostText}
@@ -1926,11 +1912,12 @@ export default function App() {
                   minWidth: 0,
                   flex: 1
                 }}>
-                  <div style={{
+                  <div className="comment-author-line" style={{
                     display: 'flex',
                     gap: 8,
-                    flexWrap: 'wrap',
-                    alignItems: 'baseline'
+                    flexWrap: 'nowrap',
+                    alignItems: 'baseline',
+                    minWidth: 0
                   }}>
                     <strong>{renderMemberName(comment.author)}</strong>
                     <small className="hint">
@@ -1951,50 +1938,47 @@ export default function App() {
           </div>
         )}
 
-        <label style={{ display: 'block' }}>
-          <textarea
-            rows={3}
-            maxLength={2000}
-            value={commentDrafts[post.id] ?? ''}
-            onChange={e => {
-              setCommentDrafts(current => ({
-                ...current,
-                [post.id]: e.target.value
-              }));
+        <div className="comment-composer">
+          <label className="comment-composer-label" htmlFor={`comment-${post.id}`}>
+            <span className="composer-caption">ОСТАВЬ СВОИ МЫСЛИ</span>
+            <textarea
+              id={`comment-${post.id}`}
+              className="comment-composer-input"
+              rows={3}
+              maxLength={2000}
+              value={commentDrafts[post.id] ?? ''}
+              onChange={e => {
+                setCommentDrafts(current => ({
+                  ...current,
+                  [post.id]: e.target.value
+                }));
 
-              if (commentError) {
-                setCommentError('');
+                if (commentError) {
+                  setCommentError('');
+                }
+              }}
+              placeholder="Напиши несколько тёплых слов..."
+              disabled={sendingComments.includes(post.id)}
+            />
+          </label>
+
+          <div className="composer-footer">
+            <small className="composer-counter">
+              {(commentDrafts[post.id] ?? '').length} / 2000
+            </small>
+            <button
+              className="primary composer-send"
+              onClick={() => void addComment(post.id)}
+              disabled={
+                sendingComments.includes(post.id) ||
+                !(commentDrafts[post.id] ?? '').trim()
               }
-            }}
-            placeholder="Напиши комментарий..."
-            disabled={sendingComments.includes(post.id)}
-          />
-        </label>
-
-        <div style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: 10,
-          marginTop: 8
-        }}>
-          <small className="hint">
-            {(commentDrafts[post.id] ?? '').length}/2000
-          </small>
-
-          <button
-            className="primary"
-            onClick={() => void addComment(post.id)}
-            disabled={
-              sendingComments.includes(post.id) ||
-              !(commentDrafts[post.id] ?? '').trim()
-            }
-          >
-            <Send size={15} />
-            {sendingComments.includes(post.id)
-              ? 'Отправляем...'
-              : 'Отправить'}
-          </button>
+              aria-label="Отправить комментарий"
+            >
+              <Send size={16} />
+              {sendingComments.includes(post.id) ? 'Отправляем...' : 'Отправить'}
+            </button>
+          </div>
         </div>
 
         {commentError && (
@@ -2031,7 +2015,7 @@ export default function App() {
           )}
         </span>
 
-        <div>
+        <div className="post-author-meta">
           <b>{renderMemberName(p.author)}</b>
           <small>Литературный дневник</small>
         </div>
@@ -2106,16 +2090,16 @@ export default function App() {
     <div className="shell" data-theme={theme}>
     <style>{`
       .shell[data-theme="light"] {
-        --page-bg: #f7f2ec;
-        --surface: #fffdfa;
-        --surface-soft: #f2e9e3;
-        --surface-tint: #f8efeb;
-        --ink: #51443f;
-        --muted: #9a8982;
-        --accent: #bd8f88;
-        --accent-strong: #986e68;
-        --line: #eaded7;
-        --soft-shadow: 0 12px 32px rgba(90, 65, 55, 0.075);
+        --page-bg: #f7f1e9;
+        --surface: #fffdf9;
+        --surface-soft: #f1e7dc;
+        --surface-tint: #faf3eb;
+        --ink: #45372d;
+        --muted: #938174;
+        --accent: #bd9254;
+        --accent-strong: #9b713b;
+        --line: #e7d8c5;
+        --soft-shadow: 0 12px 32px rgba(91, 67, 43, 0.08);
         --app-background: var(--page-bg);
         color-scheme: light;
         background: var(--page-bg);
@@ -2123,16 +2107,16 @@ export default function App() {
       }
 
       .shell[data-theme="dark"] {
-        --page-bg: #211d1d;
-        --surface: #2b2525;
-        --surface-soft: #342c2c;
-        --surface-tint: #3a3031;
-        --ink: #f0e5df;
-        --muted: #b6a49c;
-        --accent: #d3a39b;
-        --accent-strong: #e2b9ae;
-        --line: #4a3d3b;
-        --soft-shadow: 0 14px 34px rgba(0, 0, 0, 0.22);
+        --page-bg: #171d19;
+        --surface: #222a23;
+        --surface-soft: #2c352d;
+        --surface-tint: #273128;
+        --ink: #f1e8d8;
+        --muted: #b2a58f;
+        --accent: #b98c4d;
+        --accent-strong: #dfb86e;
+        --line: #4a513f;
+        --soft-shadow: 0 14px 34px rgba(0, 0, 0, 0.24);
         --app-background: var(--page-bg);
         color-scheme: dark;
         background: var(--page-bg);
@@ -2442,6 +2426,417 @@ export default function App() {
           animation-duration: 0.01ms !important;
         }
       }
+      /* Ornamental, compact header inspired by the selected literary style */
+      .shell[data-theme] > header {
+        position: relative;
+        isolation: isolate;
+        overflow: hidden;
+        background-color: var(--page-bg);
+        background-image:
+          radial-gradient(ellipse at 4% 5%, color-mix(in srgb, var(--accent) 12%, transparent) 0 2px, transparent 3px),
+          repeating-radial-gradient(ellipse at 2% 12%, transparent 0 18px, color-mix(in srgb, var(--accent) 12%, transparent) 18.5px 19.5px, transparent 20px 31px),
+          radial-gradient(ellipse at 96% 0%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 42%);
+        border-bottom: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
+      }
+
+      .shell[data-theme] > header::after {
+        content: '';
+        position: absolute;
+        left: 18px;
+        right: 18px;
+        bottom: 0;
+        height: 1px;
+        background: linear-gradient(90deg, transparent, var(--accent), transparent);
+        opacity: 0.5;
+        pointer-events: none;
+      }
+
+      .shell[data-theme] .brand,
+      .shell[data-theme] > header > div:last-child {
+        position: relative;
+        z-index: 1;
+      }
+
+      .shell[data-theme] .brand .mark {
+        position: relative;
+        isolation: isolate;
+        overflow: hidden;
+        border: 1.5px solid var(--accent) !important;
+        background:
+          radial-gradient(circle at center, var(--surface) 0 47%, transparent 48%),
+          repeating-conic-gradient(from 0deg, color-mix(in srgb, var(--accent) 18%, var(--surface)) 0deg 2deg, var(--surface) 2deg 15deg);
+        box-shadow: 0 5px 16px rgba(120, 83, 45, 0.09), inset 0 0 0 3px color-mix(in srgb, var(--accent) 13%, transparent);
+      }
+
+      .shell[data-theme] .brand .mark::before {
+        content: '';
+        position: absolute;
+        inset: 5px;
+        border: 1px solid color-mix(in srgb, var(--accent) 66%, transparent);
+        border-radius: 50%;
+        background: repeating-conic-gradient(from 22.5deg, transparent 0deg 14deg, color-mix(in srgb, var(--accent) 22%, transparent) 14deg 15deg, transparent 15deg 30deg);
+        -webkit-mask: radial-gradient(circle, transparent 0 55%, #000 56% 64%, transparent 65%);
+        mask: radial-gradient(circle, transparent 0 55%, #000 56% 64%, transparent 65%);
+        pointer-events: none;
+      }
+
+      .shell[data-theme] .brand .mark::after {
+        content: '';
+        position: absolute;
+        inset: 10px;
+        border: 1px solid color-mix(in srgb, var(--accent) 42%, transparent);
+        border-radius: 9px;
+        transform: rotate(45deg);
+        pointer-events: none;
+      }
+
+      .shell[data-theme] .brand .mark-letter {
+        position: relative;
+        z-index: 2;
+        display: block;
+        color: var(--accent-strong);
+        text-shadow: 0 2px 7px color-mix(in srgb, var(--accent) 25%, transparent);
+      }
+
+      /* One-line author names: the card stays aligned even with long usernames */
+      .shell[data-theme] .posttop {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-width: 0;
+      }
+
+      .shell[data-theme] .posttop .post-author-meta {
+        flex: 1 1 0;
+        min-width: 0;
+        overflow: hidden;
+      }
+
+      .shell[data-theme] .posttop .post-author-meta > b {
+        display: block;
+        min-width: 0;
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: clamp(13px, 3.8vw, 16px);
+      }
+
+      .shell[data-theme] .posttop .post-author-meta > b > span {
+        display: inline-flex;
+        max-width: 100%;
+        min-width: 0;
+        flex-wrap: nowrap;
+        white-space: nowrap;
+        vertical-align: middle;
+      }
+
+      .shell[data-theme] .posttop .more {
+        flex: 0 0 auto;
+      }
+
+      .shell[data-theme] .comment-author-line {
+        display: flex;
+        min-width: 0;
+        align-items: baseline;
+        gap: 7px;
+        overflow: hidden;
+      }
+
+      .shell[data-theme] .comment-author-line > strong {
+        display: block;
+        flex: 0 1 auto;
+        min-width: 0;
+        max-width: 72%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 14px;
+      }
+
+      .shell[data-theme] .comment-author-line > strong > span {
+        display: inline-flex;
+        max-width: 100%;
+        min-width: 0;
+        overflow: hidden;
+        vertical-align: middle;
+      }
+
+      .shell[data-theme] .comment-author-line > small {
+        flex: 0 0 auto;
+        white-space: nowrap;
+        font-size: 11px;
+      }
+
+      /* iOS and Telegram WebView: 16px prevents automatic focus zoom */
+      .shell[data-theme] input:not([type="file"]),
+      .shell[data-theme] textarea,
+      .shell[data-theme] select {
+        box-sizing: border-box;
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+        font-size: 16px !important;
+        line-height: 1.55;
+        -webkit-text-size-adjust: 100%;
+        touch-action: manipulation;
+        -webkit-appearance: none;
+        appearance: none;
+      }
+
+      .shell[data-theme] textarea {
+        min-height: 104px;
+        padding: 16px 17px;
+        border: 1px solid var(--line) !important;
+        border-radius: 19px !important;
+        background: linear-gradient(145deg, var(--surface-tint), var(--surface)) !important;
+        color: var(--ink) !important;
+        box-shadow: inset 0 1px 0 rgba(255,255,255,0.42), 0 6px 18px rgba(74,54,39,0.045);
+        font-family: Georgia, 'Times New Roman', serif;
+        resize: vertical;
+        outline: none;
+        transition: border-color 180ms ease, box-shadow 180ms ease, background 180ms ease;
+      }
+
+      .shell[data-theme] textarea:focus {
+        border-color: var(--accent) !important;
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent), 0 8px 22px rgba(74,54,39,0.07);
+      }
+
+      .shell[data-theme] textarea::placeholder {
+        color: var(--muted) !important;
+        font-family: Georgia, 'Times New Roman', serif;
+        font-size: 15px;
+        font-style: italic;
+        opacity: 0.86;
+      }
+
+      .shell[data-theme] .comment-composer {
+        position: relative;
+        display: block;
+        margin-top: 5px;
+        padding: 9px 10px 10px;
+        border: 1px solid var(--line);
+        border-radius: 21px;
+        background: linear-gradient(135deg, var(--surface-tint), var(--surface));
+        box-shadow: 0 7px 20px rgba(74,54,39,0.045);
+      }
+
+      .shell[data-theme] .composer-caption {
+        display: block;
+        margin: 3px 4px 7px;
+        color: var(--accent-strong);
+        font-family: Arial, sans-serif;
+        font-size: 9px;
+        font-weight: 700;
+        letter-spacing: 1.7px;
+      }
+
+      .shell[data-theme] .comment-composer-input {
+        min-height: 78px;
+        padding: 9px 10px 7px;
+        border: 0 !important;
+        border-radius: 13px !important;
+        background: transparent !important;
+        box-shadow: none !important;
+      }
+
+      .shell[data-theme] .composer-caption {
+        display: block;
+        margin: 3px 4px 7px;
+        color: var(--accent-strong);
+        font-family: Arial, sans-serif;
+        font-size: 9px;
+        font-weight: 700;
+        letter-spacing: 1.7px;
+      }
+
+      .shell[data-theme] .comment-composer-input {
+        min-height: 78px;
+        padding: 9px 10px 7px;
+        border: 0 !important;
+        border-radius: 13px !important;
+        background: transparent !important;
+        box-shadow: none !important;
+        color: var(--ink) !important;
+        font-family: Georgia, 'Times New Roman', serif;
+        font-size: 15px;
+        resize: vertical;
+      }
+
+      .shell[data-theme] .composer-footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-top: 6px;
+      }
+
+      .shell[data-theme] .composer-counter {
+        color: var(--muted);
+        font-size: 11px;
+      }
+
+      .shell[data-theme] .composer-send {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        min-height: 38px;
+        padding: 8px 14px;
+        border-radius: 999px;
+        font-size: 13px;
+      }
+
+      .shell[data-theme] .post-composer-card {
+        margin-top: 15px;
+        padding: 16px;
+        border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--line));
+        border-radius: 24px;
+        background: linear-gradient(145deg, var(--surface-tint), var(--surface));
+        box-shadow: 0 10px 28px rgba(58, 42, 31, 0.075), inset 0 1px 0 rgba(255,255,255,0.46);
+      }
+
+      .shell[data-theme] .post-composer-heading {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      .shell[data-theme] .post-composer-heading > div {
+        display: grid;
+        gap: 4px;
+        min-width: 0;
+      }
+
+      .shell[data-theme] .post-composer-subtitle {
+        color: var(--muted);
+        font-family: Georgia, 'Times New Roman', serif;
+        font-size: 12px;
+        font-style: italic;
+      }
+
+      .shell[data-theme] .post-composer-emblem {
+        display: grid;
+        place-items: center;
+        flex: 0 0 38px;
+        width: 38px;
+        height: 38px;
+        border: 1px solid var(--line);
+        border-radius: 50%;
+        color: var(--accent-strong);
+        background: var(--surface);
+      }
+
+      .shell[data-theme] .post-composer-label {
+        display: block;
+        margin-top: 10px;
+      }
+
+      .shell[data-theme] .post-composer-input {
+        display: block;
+        width: 100%;
+        min-height: 210px;
+        padding: 16px 3px 12px;
+        border: 0 !important;
+        border-top: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line)) !important;
+        border-radius: 0 !important;
+        background: transparent !important;
+        color: var(--ink) !important;
+        box-shadow: none !important;
+        font-family: Georgia, 'Times New Roman', serif;
+        font-size: 17px !important;
+        line-height: 1.8;
+        resize: vertical;
+      }
+
+      .shell[data-theme] .post-composer-input:focus {
+        outline: none !important;
+        box-shadow: none !important;
+        border-color: var(--accent) !important;
+      }
+
+      .shell[data-theme] .post-composer-input::placeholder {
+        color: var(--muted) !important;
+        font-size: 16px;
+        font-style: italic;
+      }
+
+      .shell[data-theme] .post-composer-footer {
+        margin-top: 2px;
+      }
+
+      .shell[data-theme] > nav.bottom-island {
+        transform: translateZ(0);
+        will-change: transform;
+      }
+
+      .shell[data-theme] > nav.bottom-island .nav-item {
+        position: relative !important;
+        inset: auto !important;
+        align-self: center !important;
+        justify-self: center !important;
+        translate: 0 0 !important;
+        line-height: 1 !important;
+      }
+
+      .shell[data-theme] > nav.bottom-island .nav-item.nav-create {
+        position: relative !important;
+        display: grid !important;
+        place-items: center !important;
+        align-self: center !important;
+        justify-self: center !important;
+        top: auto !important;
+        bottom: auto !important;
+        left: auto !important;
+        right: auto !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        line-height: 0 !important;
+        vertical-align: middle !important;
+        translate: 0 0 !important;
+        transform: translateY(0) !important;
+      }
+
+      .shell[data-theme] > nav.bottom-island .nav-item.nav-create svg {
+        display: block;
+        margin: auto;
+        transform: translateY(0);
+      }
+
+      .shell[data-theme] > nav.bottom-island .nav-item:not(.nav-create) {
+        transition: color 220ms ease, background 220ms ease, transform 220ms cubic-bezier(.2,.8,.2,1);
+      }
+
+      .shell[data-theme] > nav.bottom-island .nav-item.selected:not(.nav-create) {
+        transform: translateY(-2px) !important;
+      }
+
+      .shell[data-theme] > nav.bottom-island .nav-item.nav-create:active {
+        transform: scale(0.94) translateY(0) !important;
+      }
+
+      @media (max-width: 380px) {
+        .shell[data-theme] .brand b {
+          font-size: clamp(15px, 4vw, 18px);
+        }
+        .shell[data-theme] .brand small {
+          font-size: 9px;
+        }
+        .shell[data-theme] .brand .mark {
+          flex-basis: 44px;
+          width: 44px;
+          height: 44px;
+        }
+        .shell[data-theme] .member-name-arabic {
+          font-size: 12px;
+        }
+        .shell[data-theme] .posttop .post-author-meta > b {
+          font-size: 13px;
+        }
+      }
+
     `}</style>
 
       {/* Заставка первоначальной загрузки приложения */}
@@ -2593,8 +2988,39 @@ export default function App() {
       )}
 
       <header>
+        <svg className="header-flourish" viewBox="0 0 220 92" aria-hidden="true">
+          <g fill="none" stroke="currentColor" strokeWidth="1.15" strokeLinecap="round" opacity="0.62">
+            <path d="M218 88 C185 70 182 38 151 16 C137 6 120 5 105 13" />
+            <path d="M193 75 C177 61 171 43 159 29 C148 17 137 15 126 18" />
+            <path d="M178 63 C190 48 190 34 180 24 C168 12 156 14 150 25 C144 36 151 45 163 45 C172 44 175 37 171 31" />
+            <path d="M151 17 C144 8 133 6 125 10 C117 14 118 23 126 28 C134 32 141 26 137 20" />
+            <path d="M201 82 C200 67 210 58 219 55" />
+            <path d="M184 69 C170 71 163 81 164 90 C178 91 187 84 184 69Z" />
+            <path d="M159 45 C146 43 138 49 136 59 C149 64 159 58 159 45Z" />
+            <path d="M126 19 C115 13 105 16 101 26 C112 34 123 30 126 19Z" />
+            <path d="M214 54 C202 49 194 54 192 64 C204 70 214 65 214 54Z" />
+          </g>
+        </svg>
         <div className="brand">
-          <span className="mark" lang="ar" dir="rtl">ت</span>
+          <span className="mark" lang="ar" dir="rtl">
+            <svg className="mark-ornament" viewBox="0 0 100 100" aria-hidden="true">
+              <g fill="none" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="50" cy="50" r="45" />
+                <circle cx="50" cy="50" r="39" strokeDasharray="1.5 3.4" />
+                <path d="M50 12 C60 22 60 31 50 39 C40 31 40 22 50 12Z" />
+                <path d="M50 12 C60 22 60 31 50 39 C40 31 40 22 50 12Z" transform="rotate(45 50 50)" />
+                <path d="M50 12 C60 22 60 31 50 39 C40 31 40 22 50 12Z" transform="rotate(90 50 50)" />
+                <path d="M50 12 C60 22 60 31 50 39 C40 31 40 22 50 12Z" transform="rotate(135 50 50)" />
+                <path d="M50 12 C60 22 60 31 50 39 C40 31 40 22 50 12Z" transform="rotate(180 50 50)" />
+                <path d="M50 12 C60 22 60 31 50 39 C40 31 40 22 50 12Z" transform="rotate(225 50 50)" />
+                <path d="M50 12 C60 22 60 31 50 39 C40 31 40 22 50 12Z" transform="rotate(270 50 50)" />
+                <path d="M50 12 C60 22 60 31 50 39 C40 31 40 22 50 12Z" transform="rotate(315 50 50)" />
+                <circle cx="50" cy="50" r="17" />
+                <path d="M50 32 L54 46 L68 50 L54 54 L50 68 L46 54 L32 50 L46 46Z" />
+              </g>
+            </svg>
+            <span className="mark-letter">ت</span>
+          </span>
           <div>
             <b>Тусбихун аля хайр</b>
             <small>пространство слов и смыслов</small>
@@ -2765,16 +3191,32 @@ export default function App() {
               </strong>
             </p>
 
-            <label>
-              Текст публикации
-              <textarea
-                rows={7}
-                value={draft}
-                onChange={e => setDraft(e.target.value)}
-                placeholder="Напиши стихотворение, мысль или цитату..."
-                maxLength={5000}
-              />
-            </label>
+            <section className="post-composer-card" aria-label="Поле для новой публикации">
+              <div className="post-composer-heading">
+                <div>
+                  <span className="composer-caption">ТВОЯ МЫСЛЬ, ТВОИ СЛОВА</span>
+                  <span className="post-composer-subtitle">Пусть здесь останется что-то важное</span>
+                </div>
+                <span className="post-composer-emblem" aria-hidden="true">
+                  <Pencil size={18} />
+                </span>
+              </div>
+              <label className="post-composer-label" htmlFor="post-composer-text">
+                <textarea
+                  id="post-composer-text"
+                  className="post-composer-input"
+                  rows={7}
+                  value={draft}
+                  onChange={e => setDraft(e.target.value)}
+                  placeholder="Напиши стихотворение, мысль или цитату..."
+                  maxLength={5000}
+                />
+              </label>
+              <div className="composer-footer post-composer-footer">
+                <span className="composer-counter">Только твои слова</span>
+                <span className="composer-counter">{draft.length} / 5000</span>
+              </div>
+            </section>
 
             <div className="uploadarea">
               <label className="uploadbutton">
@@ -3018,6 +3460,7 @@ export default function App() {
                 <label>
                   О себе
                   <textarea
+                    className="profile-bio-input"
                     rows={4}
                     value={editBio}
                     onChange={e => setEditBio(e.target.value)}
@@ -3526,20 +3969,23 @@ export default function App() {
         )}
       </main>
 
-      <nav>
+      <nav className="bottom-island" aria-label="Основная навигация">
         {([
-          { t: 'Лента' as Tab, I: BookOpen },
+          { t: 'Лента' as Tab, I: House },
           { t: 'Поиск' as Tab, I: Search },
           { t: 'Создать' as Tab, I: Plus },
-          { t: 'Подборки' as Tab, I: Bookmark },
-          { t: 'Профиль' as Tab, I: UserRound }
+          { t: 'Подборки' as Tab, I: BookmarkCheck },
+          { t: 'Профиль' as Tab, I: CircleUserRound }
         ]).map(({ t, I }) => (
           <button
-            className={tab === t ? 'selected' : ''}
+            className={`nav-item ${tab === t ? 'selected' : ''} ${t === 'Создать' ? 'nav-create' : ''}`}
+            data-tab={t}
+            aria-label={t}
+            aria-current={tab === t ? 'page' : undefined}
             key={t}
             onClick={() => setTab(t)}
           >
-            <I size={19} />
+            <I size={t === 'Создать' ? 23 : 21} strokeWidth={1.8} />
             <span>{t}</span>
           </button>
         ))}
