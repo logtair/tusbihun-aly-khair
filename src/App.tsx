@@ -1,11 +1,12 @@
+
 import { useCallback, useEffect, useState } from 'react';
 import { verifyTelegramUser } from './telegram-auth';
 import { supabase } from './lib/supabase';
 import {
   BookOpen, Search, Plus, Bookmark, UserRound, Heart,
-  MessageCircle, ShieldCheck, Bell, MoreHorizontal, X,
-  Send, Sparkles, ImagePlus, Trash2, Pencil, Save,
-  Users, Ban, CheckCircle, RefreshCw
+  MessageCircle, ShieldCheck, Bell, MoreHorizontal,
+  Send, ImagePlus, Trash2, Pencil, Save,
+  Users, Ban, CheckCircle, RefreshCw, Sun, Moon
 } from 'lucide-react';
 
 type Post = {
@@ -143,6 +144,15 @@ const renderMemberName = (name: string) => {
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('Лента');
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    try {
+      return window.localStorage.getItem('tusbihun-theme') === 'dark'
+        ? 'dark'
+        : 'light';
+    } catch {
+      return 'light';
+    }
+  });
   const [posts, setPosts] = useState<Post[]>([]);
   const [cat, setCat] = useState('Все');
   const [query, setQuery] = useState('');
@@ -214,7 +224,14 @@ export default function App() {
   const [publishError, setPublishError] = useState('');
   const [publishSuccess, setPublishSuccess] = useState('');
 
-  const [notice, setNotice] = useState(true);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('tusbihun-theme', theme);
+    } catch {
+      // Если хранилище недоступно, тема всё равно действует до закрытия приложения.
+    }
+  }, [theme]);
 
   const isAdmin = Boolean(
     profile && adminRoles.includes(profile.role)
@@ -1851,7 +1868,7 @@ export default function App() {
           marginTop: 14,
           padding: 14,
           borderRadius: 12,
-          background: 'rgba(0, 0, 0, 0.035)'
+          background: 'var(--surface-soft)'
         }}
       >
         <h3 style={{ margin: '0 0 12px' }}>
@@ -2086,11 +2103,351 @@ export default function App() {
   );
 
   return (
-    <div className="shell">
+    <div className="shell" data-theme={theme}>
+    <style>{`
+      .shell[data-theme="light"] {
+        --page-bg: #f7f2ec;
+        --surface: #fffdfa;
+        --surface-soft: #f2e9e3;
+        --surface-tint: #f8efeb;
+        --ink: #51443f;
+        --muted: #9a8982;
+        --accent: #bd8f88;
+        --accent-strong: #986e68;
+        --line: #eaded7;
+        --soft-shadow: 0 12px 32px rgba(90, 65, 55, 0.075);
+        --app-background: var(--page-bg);
+        color-scheme: light;
+        background: var(--page-bg);
+        color: var(--ink);
+      }
+
+      .shell[data-theme="dark"] {
+        --page-bg: #211d1d;
+        --surface: #2b2525;
+        --surface-soft: #342c2c;
+        --surface-tint: #3a3031;
+        --ink: #f0e5df;
+        --muted: #b6a49c;
+        --accent: #d3a39b;
+        --accent-strong: #e2b9ae;
+        --line: #4a3d3b;
+        --soft-shadow: 0 14px 34px rgba(0, 0, 0, 0.22);
+        --app-background: var(--page-bg);
+        color-scheme: dark;
+        background: var(--page-bg);
+        color: var(--ink);
+      }
+
+      .shell[data-theme] {
+        min-height: 100vh;
+        background: var(--page-bg);
+        color: var(--ink);
+        transition: background-color 220ms ease, color 220ms ease;
+      }
+
+      .shell[data-theme] > header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        box-sizing: border-box;
+        min-height: 76px;
+        padding: max(8px, env(safe-area-inset-top)) 16px 10px;
+        background: var(--page-bg);
+        color: var(--ink);
+        border-bottom: 1px solid var(--line);
+      }
+
+      .shell[data-theme] .brand {
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        min-width: 0;
+      }
+
+      .shell[data-theme] .brand .mark {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex: 0 0 48px;
+        width: 48px;
+        height: 48px;
+        box-sizing: border-box;
+        color: var(--accent-strong);
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 50%;
+        box-shadow: 0 5px 16px rgba(120, 83, 75, 0.07);
+        font-family: "Noto Naskh Arabic", "Amiri", Georgia, serif;
+        font-size: 34px;
+        line-height: 1;
+      }
+
+      .shell[data-theme] .brand > div {
+        min-width: 0;
+      }
+
+      .shell[data-theme] .brand small {
+        display: block;
+        margin-top: 3px;
+        font-size: 11px;
+        line-height: 1.25;
+      }
+
+      .shell[data-theme] .brand b {
+        display: block;
+        color: var(--ink);
+        font-family: Georgia, 'Times New Roman', serif;
+        font-size: clamp(17px, 4.2vw, 21px);
+        font-weight: 600;
+        line-height: 1.12;
+        letter-spacing: 0.1px;
+      }
+
+      .shell[data-theme] .brand small,
+      .shell[data-theme] .hint,
+      .shell[data-theme] .posttop small,
+      .shell[data-theme] .heading small {
+        color: var(--muted);
+      }
+
+      .shell[data-theme] .theme-toggle {
+        width: 36px;
+        height: 36px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border: 1px solid var(--line);
+        border-radius: 50%;
+        background: var(--surface);
+        color: var(--accent-strong);
+        box-shadow: 0 4px 14px rgba(90, 65, 55, 0.05);
+      }
+
+      .shell[data-theme] .theme-toggle:active {
+        transform: scale(0.96);
+      }
+
+      .shell[data-theme] > header .bare {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 36px;
+        height: 36px;
+        padding: 0;
+      }
+
+
+
+      .shell[data-theme] .heading h2,
+      .shell[data-theme] .panel h2 {
+        color: var(--ink);
+        font-family: Georgia, 'Times New Roman', serif;
+        font-weight: 500;
+        letter-spacing: -0.3px;
+      }
+
+      .shell[data-theme] .heading {
+        align-items: center;
+      }
+
+      .shell[data-theme] .chips {
+        gap: 8px;
+        padding: 5px 1px 12px;
+        scrollbar-width: none;
+      }
+
+      .shell[data-theme] .chips::-webkit-scrollbar {
+        display: none;
+      }
+
+      .shell[data-theme] .chip {
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: var(--surface);
+        color: var(--muted);
+        transition: background-color 180ms ease, color 180ms ease, border-color 180ms ease;
+      }
+
+      .shell[data-theme] .chip.active {
+        border-color: var(--accent);
+        background: var(--accent);
+        color: #fffaf7;
+        box-shadow: 0 5px 14px rgba(160, 111, 103, 0.16);
+      }
+
+      .shell[data-theme] .post {
+        overflow: hidden;
+        border: 1px solid var(--line);
+        border-radius: 22px;
+        background: var(--surface);
+        color: var(--ink);
+        box-shadow: var(--soft-shadow);
+      }
+
+      .shell[data-theme] .posttop {
+        padding: 17px 17px 13px;
+      }
+
+      .shell[data-theme] .posttop b {
+        color: var(--ink);
+        font-family: Georgia, 'Times New Roman', serif;
+        font-size: 16px;
+        font-weight: 600;
+      }
+
+      .shell[data-theme] .avatar {
+        overflow: hidden;
+        border: 1px solid var(--line);
+        background: var(--surface-soft);
+        color: var(--accent-strong);
+      }
+
+      .shell[data-theme] .postimage {
+        display: block;
+        width: 100%;
+        max-height: 390px;
+        object-fit: cover;
+      }
+
+      .shell[data-theme] .copy {
+        padding: 5px 18px 12px;
+        color: var(--ink);
+        font-family: Georgia, 'Times New Roman', serif;
+        font-size: 16px;
+        line-height: 1.75;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+
+      .shell[data-theme] .meta {
+        padding: 0 18px 13px;
+        color: var(--muted);
+      }
+
+      .shell[data-theme] .meta span:first-child {
+        color: var(--accent-strong);
+      }
+
+      .shell[data-theme] .actions {
+        border-top: 1px solid var(--line);
+        padding: 10px 12px;
+      }
+
+      .shell[data-theme] .actions button,
+      .shell[data-theme] .bare {
+        color: var(--muted);
+        background: transparent;
+        border-color: transparent;
+      }
+
+      .shell[data-theme] .actions button.liked,
+      .shell[data-theme] .actions button.saved {
+        color: var(--accent-strong);
+      }
+
+      .shell[data-theme] .outline {
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: var(--surface);
+        color: var(--accent-strong);
+      }
+
+      .shell[data-theme] .primary {
+        border: 1px solid var(--accent);
+        border-radius: 999px;
+        background: var(--accent);
+        color: #fffaf7;
+        box-shadow: 0 6px 16px rgba(160, 111, 103, 0.15);
+      }
+
+      .shell[data-theme] .search,
+      .shell[data-theme] input,
+      .shell[data-theme] textarea,
+      .shell[data-theme] select {
+        border-color: var(--line);
+        border-radius: 14px;
+        background: var(--surface);
+        color: var(--ink);
+      }
+
+      .shell[data-theme] input::placeholder,
+      .shell[data-theme] textarea::placeholder {
+        color: var(--muted);
+        opacity: 0.8;
+      }
+
+      .shell[data-theme] .comments-panel,
+      .shell[data-theme] .panel,
+      .shell[data-theme] .empty {
+        border-color: var(--line);
+        background: var(--surface);
+        color: var(--ink);
+      }
+
+      .shell[data-theme] .empty {
+        border: 1px dashed var(--line);
+        border-radius: 20px;
+      }
+
+      .shell[data-theme] > nav {
+        border-top: 1px solid var(--line);
+        background: var(--surface);
+        box-shadow: 0 -8px 26px rgba(70, 50, 45, 0.045);
+      }
+
+      .shell[data-theme] > nav button {
+        color: var(--muted);
+        transition: color 180ms ease, transform 180ms ease;
+      }
+
+      .shell[data-theme] > nav button.selected {
+        color: var(--accent-strong);
+      }
+
+      .shell[data-theme] > nav button.selected svg {
+        stroke-width: 2.2;
+      }
+
+      .shell[data-theme] > footer {
+        color: var(--muted);
+        border-color: var(--line);
+      }
+
+      .shell[data-theme] .admin {
+        border: 1px solid var(--line);
+        background: var(--surface);
+        color: var(--accent-strong);
+      }
+
+      .shell[data-theme] .post button,
+      .shell[data-theme] .panel button,
+      .shell[data-theme] .heading button {
+        transition: background-color 180ms ease, color 180ms ease, transform 180ms ease;
+      }
+
+      .shell[data-theme] button:focus-visible,
+      .shell[data-theme] input:focus-visible,
+      .shell[data-theme] textarea:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 3px;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .shell[data-theme] *,
+        .shell[data-theme] *::before,
+        .shell[data-theme] *::after {
+          transition-duration: 0.01ms !important;
+          animation-duration: 0.01ms !important;
+        }
+      }
+    `}</style>
 
       {/* Заставка первоначальной загрузки приложения */}
       {isAppLoading && (
         <div
+          className="launch-splash"
           role="status"
           aria-live="polite"
           style={{
@@ -2108,8 +2465,8 @@ export default function App() {
             padding: '24px',
             paddingTop: 'max(24px, env(safe-area-inset-top))',
             paddingBottom: 'max(24px, env(safe-area-inset-bottom))',
-            background: 'var(--tg-theme-bg-color, var(--app-background, var(--background, #f3eee5)))',
-            color: '#6f5c46',
+            background: 'var(--app-background, var(--tg-theme-bg-color, #f3eee5))',
+            color: 'var(--ink, #6f5c46)',
             overflow: 'hidden'
           }}
         >
@@ -2162,10 +2519,10 @@ export default function App() {
               alignItems: 'center',
               justifyContent: 'center',
               borderRadius: 32,
-              background: 'rgba(255, 255, 255, 0.72)',
-              border: '1px solid rgba(120, 97, 68, 0.12)',
+              background: 'var(--surface, rgba(255, 255, 255, 0.72))',
+              border: '1px solid var(--line, rgba(120, 97, 68, 0.12))',
               boxShadow: '0 14px 40px rgba(80, 60, 35, 0.10)',
-              color: '#88745b',
+              color: 'var(--accent-strong, #88745b)',
               fontFamily: '"Noto Naskh Arabic", "Amiri", Georgia, serif',
               fontSize: 76,
               lineHeight: 1,
@@ -2179,7 +2536,7 @@ export default function App() {
           <h1
             style={{
               margin: '28px 0 8px',
-              color: '#6f5c46',
+              color: 'var(--ink, #6f5c46)',
               fontFamily: 'Georgia, serif',
               fontSize: 23,
               fontWeight: 600,
@@ -2193,7 +2550,7 @@ export default function App() {
           <p
             style={{
               margin: 0,
-              color: '#97866f',
+              color: 'var(--muted, #97866f)',
               fontSize: 14,
               textAlign: 'center',
               animation: 'tusbihunTextFade 2s ease-in-out infinite'
@@ -2210,8 +2567,8 @@ export default function App() {
               height: 34,
               marginTop: 30,
               borderRadius: '50%',
-              border: '3px solid rgba(136, 116, 91, 0.18)',
-              borderTopColor: '#88745b',
+              border: '3px solid var(--line, rgba(136, 116, 91, 0.18))',
+              borderTopColor: 'var(--accent-strong, #88745b)',
               boxSizing: 'border-box',
               animation: 'tusbihunSpinner 0.9s linear infinite'
             }}
@@ -2224,7 +2581,7 @@ export default function App() {
               left: 20,
               right: 20,
               bottom: 'max(28px, env(safe-area-inset-bottom))',
-              color: '#a99b87',
+              color: 'var(--muted, #a99b87)',
               fontSize: 10,
               letterSpacing: 2,
               textAlign: 'center'
@@ -2237,37 +2594,32 @@ export default function App() {
 
       <header>
         <div className="brand">
-          <span className="mark"><BookOpen /></span>
+          <span className="mark" lang="ar" dir="rtl">ت</span>
           <div>
             <b>Тусбихун аля хайр</b>
             <small>пространство слов и смыслов</small>
           </div>
         </div>
 
-        <button className="bare">
-          <Bell />
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <button
+            className="theme-toggle"
+            onClick={() => setTheme(current => current === 'light' ? 'dark' : 'light')}
+            aria-label={theme === 'light' ? 'Включить тёмную тему' : 'Включить светлую тему'}
+            title={theme === 'light' ? 'Тёмная тема' : 'Светлая тема'}
+          >
+            {theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}
+          </button>
+          <button className="bare" aria-label="Уведомления">
+            <Bell />
+          </button>
+        </div>
       </header>
 
       <main>
-        {notice && (
-          <div className="notice">
-            <Sparkles size={16} />
-            Место, где мысли обретают форму.
-            <button onClick={() => setNotice(false)}>
-              <X size={15} />
-            </button>
-          </div>
-        )}
 
         {tab === 'Лента' && (
           <>
-            <section className="hero">
-              <small>ЛИТЕРАТУРНОЕ СООБЩЕСТВО</small>
-              <h1>Слова, которые<br /><i>остаются.</i></h1>
-              <p>Читай, сохраняй и делись тем, что трогает душу.</p>
-            </section>
-
             <div className="heading">
               <div>
                 <small>СЕГОДНЯ В СООБЩЕСТВЕ</small>
