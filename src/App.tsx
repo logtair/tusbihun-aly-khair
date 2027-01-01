@@ -1919,7 +1919,7 @@ export default function App() {
                     alignItems: 'baseline',
                     minWidth: 0
                   }}>
-                    <strong>{renderMemberName(comment.author)}</strong>
+                    <strong className={isMoonMemberName(comment.author) ? 'special-author-name' : ''}>{renderMemberName(comment.author)}</strong>
                     <small className="hint">
                       {formatCommentDate(comment.createdAt)}
                     </small>
@@ -1996,7 +1996,7 @@ export default function App() {
 
   // Карточка публикации
   const renderPostCard = (p: Post) => (
-    <article className="post" key={p.id}>
+    <article className={`post ${isMoonMemberName(p.author) ? 'post-moon-member' : ''}`} key={p.id}>
       <div className="posttop">
         <span className="avatar">
           {p.authorAvatar ? (
@@ -2015,8 +2015,8 @@ export default function App() {
           )}
         </span>
 
-        <div className="post-author-meta">
-          <b>{renderMemberName(p.author)}</b>
+        <div className={`post-author-meta ${isMoonMemberName(p.author) ? 'special-post-author-meta' : ''}`}>
+          <b className={isMoonMemberName(p.author) ? 'special-author-name' : ''}>{renderMemberName(p.author)}</b>
           <small>Литературный дневник</small>
         </div>
 
@@ -2107,7 +2107,7 @@ export default function App() {
       }
 
       .shell[data-theme="dark"] {
-        /* Первоначальная шоколадная тёмная тема */
+        /* Возвращаем первоначальную шоколадную палитру тёмной темы */
         --page-bg: #211d1d;
         --surface: #2b2525;
         --surface-soft: #342c2c;
@@ -2426,7 +2426,7 @@ export default function App() {
         }
       }
 
-      /* Орнаментальная компактная шапка */
+      /* Компактная шапка с лёгкими орнаментами */
       .shell[data-theme] > header {
         position: relative;
         isolation: isolate;
@@ -2568,7 +2568,7 @@ export default function App() {
         font-size: 11px;
       }
 
-      /* Поля ввода: шрифт 16 px предотвращает автоприближение на iPhone */
+      /* Поля не увеличивают экран при фокусе */
       .shell[data-theme] input:not([type="file"]),
       .shell[data-theme] textarea,
       .shell[data-theme] select {
@@ -2667,7 +2667,6 @@ export default function App() {
         border-radius: 19px !important;
       }
 
-      /* Плавающая нижняя панель */
       .shell[data-theme] > main {
         padding-bottom: calc(118px + env(safe-area-inset-bottom)) !important;
         background-image: radial-gradient(ellipse at 8% 0%, color-mix(in srgb, var(--accent) 5%, transparent), transparent 38%);
@@ -2845,7 +2844,6 @@ export default function App() {
         }
       }
 
-      /* Дополнительные детали фирменного оформления и адаптация ввода */
       .shell[data-theme] > header {
         min-height: 82px;
       }
@@ -2954,7 +2952,6 @@ export default function App() {
         vertical-align: middle;
       }
 
-      /* Поля не должны вызывать автоматическое приближение экрана на iPhone */
       .shell[data-theme] input:not([type="file"]),
       .shell[data-theme] textarea,
       .shell[data-theme] select,
@@ -3185,7 +3182,6 @@ export default function App() {
         }
       }
 
-      /* Исправленная компактная шапка, ширина ленты и центрирование нижнего меню */
       .shell[data-theme] {
         position: relative;
         width: 100%;
@@ -3430,6 +3426,270 @@ export default function App() {
         background: color-mix(in srgb, #2b2525 94%, transparent) !important;
       }
 
+      /* Логотип: чуть крупнее, без внутреннего геометрического узора */
+      .shell[data-theme] .brand .mark {
+        flex: 0 0 58px !important;
+        width: 58px !important;
+        min-width: 58px !important;
+        height: 58px !important;
+        background: var(--surface) !important;
+        border: 1.5px solid var(--accent) !important;
+        box-shadow: 0 5px 16px color-mix(in srgb, var(--accent) 18%, transparent) !important;
+      }
+
+      .shell[data-theme] .brand .mark::before,
+      .shell[data-theme] .brand .mark::after,
+      .shell[data-theme] .mark-ornament {
+        display: none !important;
+        content: none !important;
+      }
+
+      .shell[data-theme] .brand .mark-letter {
+        display: block;
+        position: relative;
+        z-index: 1;
+        color: var(--accent-strong);
+        font-size: 43px !important;
+        line-height: 1;
+        text-shadow: none !important;
+      }
+
+      /* Золотое имя выбранного участника */
+      .shell[data-theme] .member-name-special {
+        display: inline-flex !important;
+        align-items: center !important;
+        flex-wrap: nowrap !important;
+        gap: 3px !important;
+        max-width: 100% !important;
+        min-width: 0 !important;
+        overflow: visible !important;
+        white-space: nowrap !important;
+        vertical-align: middle;
+      }
+
+      .shell[data-theme] .member-name-special .member-name-text {
+        flex: 0 1 auto !important;
+        min-width: 0 !important;
+        max-width: none !important;
+        overflow: visible !important;
+        color: #C99A32 !important;
+        font-weight: 800 !important;
+        text-shadow: 0 1px 7px rgba(201,154,50,0.22);
+        letter-spacing: -0.25px;
+        text-overflow: clip !important;
+      }
+
+      .shell[data-theme] .member-name-special .member-name-crescent {
+        flex: 0 0 auto !important;
+        color: #C99A32 !important;
+        font-size: 14px !important;
+        line-height: 1 !important;
+      }
+
+      .shell[data-theme] .member-name-special .member-name-arabic {
+        flex: 0 0 auto !important;
+        color: #C99A32 !important;
+        font-size: 11px !important;
+        font-weight: 800 !important;
+        line-height: 1.1 !important;
+        white-space: nowrap !important;
+      }
+
+      .shell[data-theme] .posttop .post-author-meta > b .member-name-special {
+        max-width: 100% !important;
+        gap: 3px !important;
+      }
+
+      .shell[data-theme] .posttop .post-author-meta > b .member-name-special .member-name-text {
+        font-size: 12.5px !important;
+      }
+
+      .shell[data-theme] .comment-author-line > strong .member-name-special .member-name-text {
+        font-size: 12px !important;
+      }
+
+      @media (max-width: 380px) {
+        .shell[data-theme] .posttop .post-author-meta > b .member-name-special .member-name-text {
+          font-size: 11.5px !important;
+          letter-spacing: -0.4px;
+        }
+        .shell[data-theme] .member-name-special .member-name-arabic {
+          font-size: 10px !important;
+        }
+      }
+
+      /* Орнаменты только на публикациях выбранного пользователя */
+      .shell[data-theme] .post.post-moon-member {
+        position: relative;
+        isolation: isolate;
+        border-color: color-mix(in srgb, #C99A32 34%, var(--line));
+      }
+
+      .shell[data-theme] .post.post-moon-member::before,
+      .shell[data-theme] .post.post-moon-member::after {
+        content: '';
+        position: absolute;
+        z-index: 2;
+        top: 62px;
+        bottom: 58px;
+        width: 9px;
+        opacity: 0.26;
+        pointer-events: none;
+        background:
+          radial-gradient(ellipse at center, #C99A32 0 1px, transparent 1.6px) center top / 7px 17px repeat-y,
+          linear-gradient(90deg, transparent 45%, color-mix(in srgb, #C99A32 60%, transparent) 50%, transparent 58%) center / 7px 100% no-repeat;
+      }
+
+      .shell[data-theme] .post.post-moon-member::before {
+        left: 4px;
+        border-radius: 50% 0 0 50%;
+      }
+
+      .shell[data-theme] .post.post-moon-member::after {
+        right: 4px;
+        border-radius: 0 50% 50% 0;
+      }
+
+      /* Машинописная типографика публикаций */
+      .shell[data-theme] .post .copy {
+        padding: 14px 21px 16px !important;
+        color: var(--ink) !important;
+        font-family: 'Courier New', 'Courier Prime', 'Liberation Mono', monospace !important;
+        font-size: 15px !important;
+        font-weight: 500;
+        line-height: 1.72 !important;
+        letter-spacing: 0.12px;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        text-shadow: 0 0.2px 0 currentColor;
+      }
+
+      .shell[data-theme="dark"] .post .copy {
+        color: #eee2d3 !important;
+      }
+
+      /* Кнопка админки расположена выше нижней панели */
+      .shell[data-theme] > .admin {
+        position: fixed !important;
+        right: max(18px, calc((100vw - 520px) / 2 + 18px)) !important;
+        bottom: calc(96px + env(safe-area-inset-bottom)) !important;
+        z-index: 10020 !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        width: 44px !important;
+        height: 44px !important;
+        min-width: 44px !important;
+        min-height: 44px !important;
+        padding: 0 !important;
+        border: 1px solid color-mix(in srgb, var(--accent) 58%, var(--line)) !important;
+        border-radius: 50% !important;
+        background: var(--surface) !important;
+        color: var(--accent-strong) !important;
+        box-shadow: 0 6px 20px rgba(30, 20, 15, 0.18) !important;
+      }
+
+      .shell[data-theme] > .admin svg {
+        display: block;
+        width: 19px;
+        height: 19px;
+      }
+
+      /* Имя полностью помещается: арабская подпись и полумесяц на второй строке */
+      .shell[data-theme] .post-author-meta.special-post-author-meta {
+        overflow: visible !important;
+      }
+
+      .shell[data-theme] .special-post-author-meta > small {
+        display: none !important;
+      }
+
+      .shell[data-theme] .posttop .post-author-meta > b.special-author-name {
+        display: block !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        overflow: visible !important;
+        text-overflow: clip !important;
+        white-space: normal !important;
+        line-height: 1.15 !important;
+      }
+
+      .shell[data-theme] .special-author-name > .member-name-special {
+        display: inline-grid !important;
+        grid-template-columns: auto auto;
+        grid-template-rows: auto auto;
+        justify-content: start;
+        justify-items: start;
+        align-items: center;
+        gap: 1px 4px !important;
+        width: max-content;
+        max-width: 100% !important;
+        min-width: 0 !important;
+        overflow: visible !important;
+        white-space: normal !important;
+        vertical-align: middle;
+      }
+
+      .shell[data-theme] .special-author-name .member-name-text {
+        grid-column: 1 / -1;
+        grid-row: 1;
+        display: block !important;
+        max-width: 100% !important;
+        min-width: 0 !important;
+        overflow: visible !important;
+        white-space: normal !important;
+        overflow-wrap: normal !important;
+        color: #C99A32 !important;
+        font-size: 12px !important;
+        font-weight: 800 !important;
+        line-height: 1.15 !important;
+        letter-spacing: -0.3px !important;
+        text-overflow: clip !important;
+      }
+
+      .shell[data-theme] .special-author-name .member-name-crescent {
+        grid-column: 1;
+        grid-row: 2;
+        color: #C99A32 !important;
+        font-size: 12px !important;
+        line-height: 1 !important;
+      }
+
+      .shell[data-theme] .special-author-name .member-name-arabic {
+        grid-column: 2;
+        grid-row: 2;
+        color: #C99A32 !important;
+        font-size: 10px !important;
+        font-weight: 800 !important;
+        line-height: 1.1 !important;
+        white-space: nowrap !important;
+      }
+
+      .shell[data-theme] .comment-author-line > strong.special-author-name {
+        display: block !important;
+        flex: 0 0 100% !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        overflow: visible !important;
+        text-overflow: clip !important;
+        white-space: normal !important;
+      }
+
+      .shell[data-theme] .comment-author-line > strong.special-author-name + small {
+        margin-top: 1px;
+      }
+
+      @media (max-width: 380px) {
+        .shell[data-theme] .posttop .post-author-meta > b.special-author-name,
+        .shell[data-theme] .comment-author-line > strong.special-author-name {
+          font-size: 11px !important;
+        }
+        .shell[data-theme] .special-author-name .member-name-text {
+          font-size: 11px !important;
+          letter-spacing: -0.35px !important;
+        }
+      }
+
     `}</style>
 
       {/* Заставка первоначальной загрузки приложения */}
@@ -3596,22 +3856,6 @@ export default function App() {
         </svg>
         <div className="brand">
           <span className="mark" lang="ar" dir="rtl">
-            <svg className="mark-ornament" viewBox="0 0 100 100" aria-hidden="true">
-              <g fill="none" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="50" cy="50" r="45" />
-                <circle cx="50" cy="50" r="39" strokeDasharray="1.5 3.4" />
-                <path d="M50 12 C60 22 60 31 50 39 C40 31 40 22 50 12Z" />
-                <path d="M50 12 C60 22 60 31 50 39 C40 31 40 22 50 12Z" transform="rotate(45 50 50)" />
-                <path d="M50 12 C60 22 60 31 50 39 C40 31 40 22 50 12Z" transform="rotate(90 50 50)" />
-                <path d="M50 12 C60 22 60 31 50 39 C40 31 40 22 50 12Z" transform="rotate(135 50 50)" />
-                <path d="M50 12 C60 22 60 31 50 39 C40 31 40 22 50 12Z" transform="rotate(180 50 50)" />
-                <path d="M50 12 C60 22 60 31 50 39 C40 31 40 22 50 12Z" transform="rotate(225 50 50)" />
-                <path d="M50 12 C60 22 60 31 50 39 C40 31 40 22 50 12Z" transform="rotate(270 50 50)" />
-                <path d="M50 12 C60 22 60 31 50 39 C40 31 40 22 50 12Z" transform="rotate(315 50 50)" />
-                <circle cx="50" cy="50" r="17" />
-                <path d="M50 32 L54 46 L68 50 L54 54 L50 68 L46 54 L32 50 L46 46Z" />
-              </g>
-            </svg>
             <span className="mark-letter">ت</span>
           </span>
           <div>
@@ -3871,7 +4115,6 @@ export default function App() {
           </section>
         )}
 
-        {/* Избранное */}
         {tab === 'Подборки' && (
           <section className="panel">
             <small>СОХРАНЯЙ ВАЖНОЕ</small>
@@ -3919,7 +4162,6 @@ export default function App() {
           </section>
         )}
 
-        {/* Профиль */}
         {tab === 'Профиль' && (
           <section className="panel center">
             <small>ТВОЁ ПРОСТРАНСТВО</small>
@@ -4110,7 +4352,6 @@ export default function App() {
           </section>
         )}
 
-        {/* Панель администратора */}
         {tab === 'Админ' && (
           <section className="panel">
             {!isAdmin ? (
@@ -4193,7 +4434,6 @@ export default function App() {
                   </p>
                 )}
 
-                {/* Управление участниками */}
                 <div style={{ marginTop: 24 }}>
                   <div className="heading">
                     <div>
@@ -4413,7 +4653,6 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Модерация публикаций */}
                 <div style={{ marginTop: 30 }}>
                   <div className="heading">
                     <div>
